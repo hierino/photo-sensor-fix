@@ -46,7 +46,9 @@ button:disabled{cursor:default}
 .btn.main{background:var(--accent-fill);color:#fff}
 .btn.danger{background:var(--red-fill);color:#fff}
 .btn.icon{width:var(--ctl);padding:0;flex:none;background:none}
-.btn.icon[aria-pressed=true]{background:light-dark(rgba(120,120,128,.24),rgba(150,150,160,.42))}
+.tool{flex-direction:column;gap:1px;flex:none;min-width:52px;padding:2px 6px;border-radius:14px;background:none;font-size:.6875rem;line-height:.8125rem;font-weight:500;white-space:nowrap}
+.tool .i{width:20px;height:20px}
+.tool[aria-pressed=true]{background:light-dark(rgba(120,120,128,.24),rgba(150,150,160,.42))}
 @media(hover:hover){.btn:not(.main,.danger):hover:not(:disabled,[aria-pressed=true]){background:var(--fill)}#start .btn:hover,.main:hover:not(:disabled),.danger:hover{filter:brightness(1.12)}}
 
 /* Start: the sensor's own dust on a sky, already clean where the words are */
@@ -79,27 +81,26 @@ h2{font-size:1.375rem;line-height:1.75rem;font-weight:700;letter-spacing:-.015em
 progress{appearance:none;display:block;width:calc(100% - 8px);height:4px;margin:6px 0 2px;border:0;border-radius:2px;overflow:hidden;background:var(--fill)}
 progress::-webkit-progress-bar{background:var(--fill)}progress::-webkit-progress-value{background:var(--accent);border-radius:2px;transition:width .3s}progress::-moz-progress-bar{background:var(--accent)}
 
-#view{grid-area:view;position:relative;overflow:hidden;background:var(--ground);cursor:zoom-in;touch-action:manipulation;padding:10px 0 64px;-webkit-user-select:none;user-select:none}
+#view{grid-area:view;position:relative;overflow:hidden;background:var(--ground);cursor:zoom-in;touch-action:pan-y;-webkit-touch-callout:none;padding:10px 0 64px;-webkit-user-select:none;user-select:none}
 #view.zoom{cursor:grab;touch-action:none}#view.drag{cursor:grabbing}
-#pic{position:absolute;transform-origin:0 0;transition:transform .4s var(--ease)}
-.drag #pic,#pic.still{transition:none}
-#pic img{position:absolute;inset:0;width:100%;height:100%;display:block}
-#rings{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:#ffd60a;stroke-width:calc(var(--px)*var(--line));pointer-events:none}
-#rings circle:first-child{stroke:rgba(0,0,0,.6);stroke-width:calc(var(--px)*(var(--line) + 1.5))}
-#rings g{transition:opacity .25s}.tour #rings g:not(.at){opacity:.35}
+#pic{position:absolute}
+#pic img{position:absolute;inset:0;width:100%;height:100%;display:block;-webkit-user-drag:none}
+#rings{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .unmarked #rings{display:none}
+#hint{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);padding:5px 14px;border-radius:999px;font-size:.8125rem;line-height:1.125rem;font-weight:600;text-align:center;pointer-events:none}
 #idle{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;padding:16px 32px;text-align:center;color:var(--label-2);cursor:default}
 #tour{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;border-radius:999px;box-shadow:inset 0 0 0 .5px var(--edge),0 1px 6px rgba(0,0,0,.18);cursor:default}
-#step{min-width:8.6em;text-align:center;font-size:.9375rem;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+#step{min-width:7.5em;text-align:center;font-size:.9375rem;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+#go{background:none;font-size:.9375rem;white-space:nowrap;padding-right:12px}
 
-#bar{grid-area:bar;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px calc(8px + var(--right)) 8px calc(16px + var(--left));background:var(--cell);border-bottom:.5px solid var(--separator)}
+#bar{grid-area:bar;display:flex;flex-wrap:wrap;align-items:center;gap:4px 2px;padding:8px calc(8px + var(--right)) 8px calc(16px + var(--left));background:var(--cell);border-bottom:.5px solid var(--separator)}
 #what{flex:1 0 100%}
 #now{font-weight:600}
 #now,#what p,.pick b,.pick small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #res{font-size:.8125rem;line-height:1.125rem;color:var(--label-2)}
 .seg{display:flex;flex:1;max-width:260px;margin-right:auto;padding:2px;border-radius:999px;background:var(--fill)}
 .seg,.seg button{min-width:max-content}
-.seg button{position:relative;flex:1;min-height:32px;padding:0 14px;border-radius:999px;font-size:.9375rem;font-weight:500}
+.seg button{position:relative;flex:1;min-height:32px;padding:0 11px;border-radius:999px;font-size:.9375rem;font-weight:500}
 .seg button::before{content:"";position:absolute;inset:-6px 0}
 .seg [aria-pressed=true]{background:var(--segment);box-shadow:0 1px 3px rgba(0,0,0,.18);font-weight:600}
 .seg button:disabled{opacity:.45}
@@ -155,10 +156,12 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
 #bar{z-index:1;flex-wrap:nowrap;align-self:start;margin:calc(8px + var(--top)) calc(8px + var(--right)) 0 8px;padding:7px 7px 7px 18px;border:0;border-radius:26px;background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(1.6);backdrop-filter:blur(24px) saturate(1.6);box-shadow:inset 0 0 0 .5px var(--edge),0 1px 6px rgba(0,0,0,.12)}
 #what{flex:1 1 0}
 .seg{flex:none;margin:0 6px 0 0}
-#all{position:static;min-height:var(--ctl);margin-left:4px;box-shadow:none;white-space:nowrap}
+#all{position:static;min-width:max-content;min-height:var(--ctl);margin-left:4px;box-shadow:none;white-space:nowrap}
 #tour{bottom:calc(14px + var(--bottom))}
+#hint{top:calc(72px + var(--top))}
 }
-@media(min-width:640px) and (max-height:500px){#view{padding:calc(70px + var(--top)) 8px 8px}#what{display:none}.seg{margin:0 auto 0 0}#bar{padding-left:8px}}
+@media(min-width:640px) and (max-height:500px){#view{padding:calc(70px + var(--top)) 8px 8px}#what{display:none}.seg{margin:0 auto 0 0}#bar{padding-left:8px}#app{grid-template-columns:clamp(190px,27vw,240px) minmax(0,1fr)}#all{padding-inline:14px}}
+@media(min-width:640px) and (max-width:739px) and (max-height:500px){.tool span{font-size:0}#bar .tool{min-width:44px}}
 @media(min-width:900px) and (pointer:fine){:root{--ctl:36px}body{font-size:.9375rem;line-height:1.25rem}#start{font-size:1.0625rem;line-height:1.5rem}.pick{min-height:46px;padding-block:5px}.seg button{min-height:32px}}
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01ms!important;transition-duration:.01ms!important}.spin{animation:none!important;border-style:dotted}}
 @media(prefers-reduced-transparency:reduce){:root{--glass:var(--solid)}.glass,#bar{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
@@ -173,6 +176,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/></symbol>
   <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/></symbol>
+  <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/></symbol>
   <symbol id="i-circle-dashed" viewBox="0 0 24 24"><path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/></symbol>
   <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
   <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
@@ -203,8 +207,8 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
     <div id="head">
       <div>
         <div><h2 id="title" tabindex="-1">Photos</h2><p id="sum" aria-live="polite"></p></div>
-        <button class="btn icon" id="more" aria-label="Add photos" title="Add photos"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
-        <button class="btn icon" id="set" popovertarget="opts" aria-label="Options" title="Options"><svg class="i" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg></button>
+        <button class="btn tool" id="more"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>Add</span></button>
+        <button class="btn tool" id="set" popovertarget="opts"><svg class="i" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg><span>Options</span></button>
       </div>
       <p id="note" hidden></p>
       <progress id="prog" max="1" value="0" aria-label="Photos checked"></progress>
@@ -215,16 +219,18 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
   <div id="bar">
     <div id="what"><p id="now"></p><p id="res"></p></div>
     <div class="seg" role="group" aria-label="Version shown"><button id="orig" aria-pressed="false">Original</button><button id="clean" aria-pressed="true">Cleaned</button></div>
-    <button class="btn icon" id="near" aria-pressed="false" aria-label="Zoom in" title="Zoom in"><svg class="i" aria-hidden="true"><use href="#i-zoom-in"/></svg></button>
-    <button class="btn icon" id="marks" aria-pressed="true" aria-label="Circle repairs" title="Circle repairs"><svg class="i" aria-hidden="true"><use href="#i-circle-dashed"/></svg></button>
-    <button class="btn icon" id="one" aria-label="Save this photo" title="Save this photo"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg></button>
+    <button class="btn tool" id="near"><svg class="i" aria-hidden="true"><use href="#i-zoom-in"/></svg><span>Zoom In</span></button>
+    <button class="btn tool" id="marks" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="#i-circle-dashed"/></svg><span>Circles</span></button>
+    <button class="btn tool" id="one"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><span>Save This</span></button>
     <button class="btn main" id="all">Save All</button>
   </div>
 
   <div id="view">
-    <div id="pic" hidden><img id="before" alt="Original photo" draggable="false"><img id="after" alt="Cleaned photo" draggable="false"><svg id="rings" aria-hidden="true"></svg></div>
+    <div id="pic" hidden><img id="before" alt="Original photo" draggable="false"><img id="after" alt="Cleaned photo" draggable="false"></div>
+    <canvas id="rings" aria-hidden="true"></canvas>
+    <p id="hint" class="glass" hidden></p>
     <div id="idle"><span class="spin"></span><p id="wait"></p></div>
-    <div id="tour" class="glass" role="group" aria-label="Repairs" hidden><button class="btn icon" id="prev" aria-label="Previous repair"><svg class="i" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><span id="step" aria-live="polite"></span><button class="btn icon" id="next" aria-label="Next repair"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></button></div>
+    <div id="tour" class="glass" role="group" aria-label="Repairs" hidden><button class="btn" id="go"><span></span><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></button><button class="btn icon" id="prev" aria-label="Previous repair"><svg class="i" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><span id="step" aria-live="polite"></span><button class="btn icon" id="next" aria-label="Next repair"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></button></div>
   </div>
 </main>
 
@@ -257,7 +263,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
 {
 const $ = id => document.getElementById(id);
 const items = [];
-let current = null, urls = [], zoomed = false, ignored = 0;
+let current = null, browsing = false, urls = [], ignored = 0;
 
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
@@ -276,7 +282,7 @@ else { $('files').accept += ',.zip,application/zip'; $('more').setAttribute('pop
 // photos are already in the library, so by default they are not saved again.
 const toPhotos = phone && !self.claude && !!navigator.canShare?.({ files: [new File(['x'], 'x.jpg', { type: 'image/jpeg' })] });
 if (phone) $('lead').textContent = 'Choose the photos to clean';
-if (toPhotos) $('one').innerHTML = icon('share');
+if (toPhotos) $('one').firstChild.innerHTML = '<use href="#i-share"/>';
 if (toPhotos) $('only').checked = true;
 if (!self.claude && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -367,7 +373,8 @@ function finish(it, r) {
   Object.assign(it, { done: true, error: r.error, skipped: r.skipped, spots: r.spots || [], w: r.width, h: r.height });
   if (r.out) it.out = new Blob([r.out], { type: 'image/jpeg' });
   row(it); status();
-  if (!current && !it.error) show(it);
+  /* Open on the first photo that is ready, and move on to one with repairs unless the person has started looking. */
+  if (!it.error && (!current || (browsing === false && !current.out && it.out))) show(it);
 }
 
 /* Start screen or working screen. Focus moves along, since the button that had it is gone. */
@@ -394,7 +401,7 @@ function row(it) {
     it.li.innerHTML = '<button class="pick"><span></span><span><b></b><small></small></span></button>';
     it.li.querySelector('b').textContent = base(it.path);
     it.li.firstChild.title = it.path;
-    it.li.firstChild.onclick = () => { if (it.done && !it.error) show(it); };
+    it.li.firstChild.onclick = () => { if (it.done && !it.error) { browsing = true; show(it); } };
     $('list').append(it.li);
   }
   const dir = it.path.split('/').slice(0, -1).join('/'), b = it.li.firstChild;
@@ -418,7 +425,7 @@ function status() {
   $('all').disabled = busy || !pickable().length;
   $('wait').textContent = busy ? 'The first photo appears here once it is checked' : 'None of these photos could be cleaned. The list says why.';
   $('idle').firstChild.hidden = !busy;
-  if (toPhotos) shareLabel();
+  saveLabel();
   tools();
 }
 
@@ -443,88 +450,174 @@ async function show(it) {
   $('before').src = urls[0]; $('after').src = urls[1];
   const turn = { 3: (x, y) => [1 - x, 1 - y], 6: (x, y) => [1 - y, x], 8: (x, y) => [y, 1 - x] }[o] || ((x, y) => [x, y]);
   it.aspect = o === 6 || o === 8 ? it.h / it.w : it.w / it.h;
-  $('rings').setAttribute('viewBox', `0 0 ${it.aspect} 1`);
-  $('rings').innerHTML = it.spots.map(() => '<g><circle/><circle/></g>').join('');
-  rings = it.spots.map((s, i) => {
-    const [x, y] = turn((s.x + .5) / it.w, (s.y + .5) / it.h), el = $('rings').children[i];
-    for (const c of el.children) { c.setAttribute('cx', x * it.aspect); c.setAttribute('cy', y); }
-    return { x, y, el, r: it.aspect * Math.max(.0055, 1.3 * s.r / (o === 6 || o === 8 ? it.h : it.w)) };
-  }).sort((a, b) => a.x - b.x);
+  rings = it.spots.map(s => {
+    const [x, y] = turn((s.x + .5) / it.w, (s.y + .5) / it.h);
+    return { x, y, r: Math.max(.0055, 1.3 * s.r / (o === 6 || o === 8 ? it.h : it.w)) };      // in photo widths
+  }).sort((a, b) => b.r - a.r);                                 // biggest first, so a quick look covers what mattered most
   at = -1;
-  $('pic').hidden = false; $('idle').hidden = true;
+  $('pic').hidden = false; $('idle').hidden = true; cancelAnimationFrame(tween);
   $('now').textContent = base(it.path); $('now').title = it.path; $('res').textContent = result(it);
   items.forEach(i => i.li.firstChild.setAttribute('aria-current', i === it));
   it.li.scrollIntoView({ block: 'nearest' });
-  original(false); zoom(null); tools();
+  original(false); fit(); look(null, false);
 }
 /* Which controls make sense for the photo on show. */
 function tools() {
   $('orig').disabled = $('clean').disabled = $('marks').disabled = !current?.out;
   $('near').disabled = $('one').disabled = !current;
+  const far = cam.k > 1;
+  $('near').firstChild.innerHTML = `<use href="#i-zoom-${far ? 'out' : 'in'}"/>`; $('near').lastChild.textContent = far ? 'Zoom Out' : 'Zoom In';
+  $('view').classList.toggle('zoom', far);
   $('tour').hidden = !rings.length;
-  $('step').textContent = at < 0 ? `${rings.length} repair${rings.length === 1 ? '' : 's'}` : `Repair ${at + 1} of ${rings.length}`;
+  $('go').hidden = at >= 0; $('prev').hidden = $('step').hidden = $('next').hidden = at < 0;
+  $('go').firstChild.textContent = `Check ${rings.length} Repair${rings.length === 1 ? '' : 's'}`;
+  $('step').textContent = `${at + 1} of ${rings.length}`;
+  hint();
 }
 
-/* The photo fits inside the padding of #view, clear of the bars, and may run under them when zoomed in. */
-const ZOOM = 5;
-let rings = [], at = -1, box = null, pos = [0, 0];
+/* The photo is laid out at the size it is seen, and the rings are drawn over it in screen pixels.
+   Scaling a small drawing up instead looks smeared on iPhones, where thin rings fill in. */
+const TAP = 5, MOST = 12;                                    // zoom of a tap, and the furthest in
+let rings = [], at = -1, box = null, cam = { k: 1, x: 0, y: 0 }, tween = 0;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+/* Where the photo fits: inside the padding of #view, clear of the bars. Zoomed in, it may run under them. */
 function fit() {
   const v = $('view'), c = getComputedStyle(v), [t, r, b, l] = ['Top', 'Right', 'Bottom', 'Left'].map(k => parseFloat(c['padding' + k]));
-  const W = v.clientWidth - l - r, H = v.clientHeight - t - b, w = Math.min(W, H * current.aspect), h = w / current.aspect;
-  box = { l, t, W, H, w, h, x: l + (W - w) / 2, y: t + (H - h) / 2 };
-  Object.assign($('pic').style, { left: box.x + 'px', top: box.y + 'px', width: w + 'px', height: h + 'px' });
+  const W = v.clientWidth - l - r, H = v.clientHeight - t - b, w = Math.min(W, H * current.aspect);
+  box = { l, t, W, H, w, h: w / current.aspect, all: v.clientWidth };
+  const d = devicePixelRatio || 1; $('rings').width = v.clientWidth * d; $('rings').height = v.clientHeight * d;
 }
-function place(x, y) {                                       // where the photo's corner goes when zoomed in
-  const keep = (p, from, room, size) => size <= room ? from + (room - size) / 2 : Math.min(from, Math.max(from + room - size, p));
-  pos = [keep(x, 0, $('view').clientWidth, box.w * ZOOM), keep(y, box.t, box.H, box.h * ZOOM)];
-  $('pic').style.transform = `translate(${pos[0] - box.x}px,${pos[1] - box.y}px) scale(${ZOOM})`;
+function draw() {
+  const { k, x, y } = cam, w = box.w * k, g = $('rings').getContext('2d'), d = devicePixelRatio || 1, tour = at >= 0;
+  Object.assign($('pic').style, { left: x + 'px', top: y + 'px', width: w + 'px', height: box.h * k + 'px' });
+  g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, $('rings').width, $('rings').height);
+  const line = k > 1 || box.w > 600 ? 2 : 1.25, gap = clamp((k - 1) * 1.5, 1, 6);              // the gap keeps the ring off the repair itself
+  g.beginPath();
+  rings.forEach((r, i) => {
+    if (tour && i !== at) return;                            // going through them, only the one being looked at
+    const X = x + r.x * w, Y = y + r.y * box.h * k, R = Math.max(r.r * w, 4) + gap;
+    g.moveTo(X + R, Y); g.arc(X, Y, R, 0, 7);
+  });
+  g.lineWidth = line + 1.5; g.strokeStyle = 'rgba(0,0,0,.55)'; g.stroke();
+  g.lineWidth = line; g.strokeStyle = '#ffd60a'; g.stroke();
 }
-/* Zoom in on a point given as fractions of the photo, or back out with null. */
-function zoom(p) {
+/* Keep the photo covering the view, or centred where it is smaller. A repair at the very edge may still
+   come to the middle, where no control or finger is in its way. */
+function within({ k, x, y }) {
+  const keep = (p, from, room, size) => size <= room ? from + (room - size) / 2 : clamp(p, from + room - size - spare * room, from + spare * room), spare = at < 0 ? 0 : .5;
+  return { k, x: keep(x, 0, box.all, box.w * k), y: keep(y, box.t, box.H, box.h * k) };
+}
+function move(to, smooth) {
+  cancelAnimationFrame(tween);
+  const from = cam, t0 = performance.now(), still = !smooth || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (to.k === 1) at = -1;
+  cam = to = within(to);
+  tools();
+  if (still) return draw();
+  const step = now => {
+    const p = clamp((now - t0) / 380, 0, 1), e = 1 - (1 - p) ** 4, mix = k => from[k] + (to[k] - from[k]) * e;
+    cam = { k: mix('k'), x: mix('x'), y: mix('y') }; draw();
+    if (p < 1) tween = requestAnimationFrame(step); else cam = to;
+  };
+  tween = requestAnimationFrame(step);
+}
+/* Bring a point of the photo (as fractions of it) to the middle at zoom k, or show the whole photo with null. */
+function look(p, smooth = true, k = TAP) {
   if (!p) at = -1;
-  zoomed = !!p; fit(); $('view').classList.toggle('zoom', zoomed);
-  $('near').setAttribute('aria-pressed', zoomed);
-  $('view').classList.toggle('tour', at >= 0);
-  /* Rings are drawn in photo heights; --px is one screen pixel in those. Each stays wide enough to see into. */
-  const px = 1 / box.h / (zoomed ? ZOOM : 1), line = zoomed ? 2.5 : box.w < 600 ? 1.25 : 2;
-  $('rings').style.setProperty('--px', px + 'px'); $('rings').style.setProperty('--line', line);
-  rings.forEach((r, i) => { r.el.classList.toggle('at', i === at); for (const c of r.el.children) c.setAttribute('r', Math.max(r.r, px * 4) + px * line); });
-  if (p) place(box.l + box.W / 2 - p[0] * box.w * ZOOM, box.t + box.H / 2 - p[1] * box.h * ZOOM);
-  else { $('pic').style.transform = 'none'; tools(); }
+  move(p ? { k, x: box.all / 2 - p[0] * box.w * k, y: box.t + box.H / 2 - p[1] * box.h * k } : { k: 1, x: 0, y: 0 }, smooth);
+}
+/* Zoom about a spot on the screen, which stays where it is. */
+const zoomAt = (from, k, a, b = a) => move({ k, x: b[0] - (a[0] - from.x) * k / from.k, y: b[1] - (a[1] - from.y) * k / from.k }, false);
+function visit(i, smooth) {
+  const r = rings[at = (i + rings.length) % rings.length], px = $('before').naturalWidth || current.w;
+  /* Close enough that the repair is easy to see, without blowing pixels up into blocks. */
+  look([r.x, r.y], smooth, clamp(Math.min(.11 * Math.min(box.all, box.H) / (r.r * box.w), 3 * px / box.w), TAP, MOST));
 }
 function original(on) {
   $('after').style.visibility = on ? 'hidden' : 'visible';
   $('orig').setAttribute('aria-pressed', on); $('clean').setAttribute('aria-pressed', !on);
+  hint();
 }
-function visit(way) {
-  at = at < 0 ? (way > 0 ? 0 : rings.length - 1) : (at + way + rings.length) % rings.length;
-  zoom([rings[at].x, rings[at].y]); tools();
+/* Says when the original is showing, and teaches press and hold until it has been used once. */
+let taught = false;
+try { taught = localStorage.getItem('held') === '1'; } catch {}
+function hint() {
+  const on = $('orig').getAttribute('aria-pressed') === 'true';
+  $('hint').textContent = on ? 'Original' : 'Hold the photo to see the original';
+  $('hint').hidden = !on && (taught || at < 0);
 }
-$('prev').onclick = () => visit(-1);
-$('next').onclick = () => visit(1);
-$('near').onclick = () => { at = -1; zoom(zoomed ? null : [.5, .5]); tools(); };
+$('go').onclick = () => { visit(0); $('next').focus({ preventScroll: true }); };
+$('prev').onclick = () => visit(at - 1);
+$('next').onclick = () => visit(at + 1);
+$('near').onclick = () => look(cam.k > 1 ? null : [.5, .5]);
 $('orig').onclick = () => original(true);
 $('clean').onclick = () => original(false);
 $('marks').onclick = () => { const on = $('marks').getAttribute('aria-pressed') !== 'true'; $('marks').setAttribute('aria-pressed', on); $('view').classList.toggle('unmarked', !on); };
+addEventListener('keydown', e => {
+  if (!current || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open],:popover-open')) return;
+  if (e.key === 'Escape' && cam.k > 1) look(null);
+  else if (rings.length && e.key === 'ArrowRight') visit(at + 1);
+  else if (rings.length && e.key === 'ArrowLeft') visit(at < 0 ? -1 : at - 1);
+});
 
-/* Click to zoom in there, drag to look around, click again to zoom out. */
-let grab = null;
-$('view').onpointerdown = e => { if (current && e.button === 0 && !e.target.closest('#tour')) grab = { x: e.clientX, y: e.clientY, from: pos, moved: false }; };
+/* Touch and mouse: tap to zoom in there or back out, drag to look around, pinch, hold for the original,
+   and swipe between photos when the whole photo shows. */
+const down = new Map();
+let g = null, held = 0, peek = false, tapped = 0;
+const spot = e => { const r = $('view').getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+const release = () => { clearTimeout(held); if (peek) { peek = false; original(false); } };
+function neighbour(way) {
+  for (let i = items.indexOf(current) + way; items[i]; i += way) if (items[i].done && !items[i].error) return show(items[i]);
+}
+function begin(moved, pinched = down.size > 1) {                                      // from here on, measured from where the fingers are now
+  const p = [...down.values()];
+  g = { from: cam, p, moved, pinched, gap: p[1] && Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) };
+}
+$('view').onpointerdown = e => {
+  if (!current || e.button || e.target.closest('#tour')) return;
+  if (down.size > 1) return;
+  browsing = true;
+  if (down.size) cancelAnimationFrame(tween);                // a pinch takes over from any zoom still running
+  try { $('view').setPointerCapture(e.pointerId); } catch {}
+  down.set(e.pointerId, spot(e)); release(); begin(down.size > 1);
+  if (down.size === 1 && current.out && $('orig').getAttribute('aria-pressed') !== 'true') held = setTimeout(() => {
+    original(true); peek = true; taught = true; try { localStorage.setItem('held', '1'); } catch {}
+  }, 300);
+};
 $('view').onpointermove = e => {
-  if (!grab || !zoomed) return;
-  const dx = e.clientX - grab.x, dy = e.clientY - grab.y;
-  if (!grab.moved && Math.hypot(dx, dy) < 6) return;
-  if (!grab.moved) { grab.moved = true; $('view').setPointerCapture(e.pointerId); $('view').classList.add('drag'); }
-  place(grab.from[0] + dx, grab.from[1] + dy);
+  if (!down.has(e.pointerId)) return;
+  down.set(e.pointerId, spot(e));
+  const [a, b] = down.values(), mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  if (b) return zoomAt(g.from, clamp(g.from.k * Math.hypot(a[0] - b[0], a[1] - b[1]) / g.gap, 1, MOST), mid(...g.p), mid(a, b));
+  const dx = a[0] - g.p[0][0], dy = a[1] - g.p[0][1];
+  if (!g.moved && Math.hypot(dx, dy) < 8) return;
+  if (!g.moved) { release(); g.moved = true; g.from = cam; }
+  if (cam.k > 1) { $('view').classList.add('drag'); move({ k: cam.k, x: g.from.x + dx, y: g.from.y + dy }, false); }
 };
-$('view').onpointercancel = () => { grab = null; $('view').classList.remove('drag'); };
-$('view').onclick = e => {
-  const g = grab; grab = null; $('view').classList.remove('drag');
-  if (!g || g.moved) return;
-  const r = $('pic').getBoundingClientRect();
-  zoom(zoomed ? null : [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]);
+$('view').onpointerup = $('view').onpointercancel = e => {
+  if (!down.has(e.pointerId)) return;
+  const p = spot(e), gone = e.type === 'pointercancel', dx = p[0] - g.p[0][0], dy = p[1] - g.p[0][1], was = peek;
+  down.delete(e.pointerId); release();
+  if (down.size) return begin(true, true);
+  $('view').classList.remove('drag');
+  if (gone || was) return;
+  if (g.moved) {
+    if (cam.k < 1.1) { if (!g.pinched && e.pointerType !== 'mouse' && Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) neighbour(dx < 0 ? 1 : -1); else if (cam.k > 1) look(null); }
+    return;
+  }
+  if (e.timeStamp - tapped < 350) return;                    // the second tap of a double tap
+  tapped = e.timeStamp;
+  if (cam.k > 1) look(null); else look([clamp((p[0] - cam.x) / box.w, 0, 1), clamp((p[1] - cam.y) / box.h, 0, 1)]);
 };
-const sizer = new ResizeObserver(() => { if (current && $('view').clientWidth) { $('pic').classList.add('still'); zoom(null); requestAnimationFrame(() => $('pic').classList.remove('still')); } }); sizer.observe($('view'));
+$('view').addEventListener('wheel', e => {                   // a trackpad pinch arrives as ctrl + wheel
+  if (!current || !e.ctrlKey && cam.k === 1) return;
+  e.preventDefault();
+  if (e.ctrlKey) zoomAt(cam, clamp(cam.k * Math.exp(-clamp(e.deltaY, -40, 40) / 100), 1, MOST), spot(e));
+  else move({ k: cam.k, x: cam.x - e.deltaX, y: cam.y - e.deltaY }, false);
+}, { passive: false });
+$('view').addEventListener('gesturestart', e => e.preventDefault());
+$('view').oncontextmenu = e => { if (down.size) e.preventDefault(); };
+const sizer = new ResizeObserver(() => { if (!current || !box || !$('view').clientWidth) return; cancelAnimationFrame(tween); fit(); if (at >= 0) visit(at, false); else look(null, false); }); sizer.observe($('view'));
 
 /* ---- saving ---- */
 function pickable() { return items.filter(i => i.done && !i.error && (i.out || !$('only').checked)); }
@@ -548,9 +641,11 @@ $('one').onclick = () => { say(''); if (toPhotos) share([current]); else (async 
 
 /* Phones: hand over up to 20 at a time, since each hand-over needs its own tap and memory. */
 const BATCH = 20, unsaved = () => pickable().filter(i => !i.saved);
-function shareLabel() {
-  const left = unsaved().length, n = Math.min(BATCH, left || pickable().length);
-  $('all').textContent = left > BATCH || (left && left < pickable().length) ? `Save Next ${n} (${left} Left)` : left ? 'Save All' : 'Save Again';
+/* The button says how many photos it will save. */
+function saveLabel() {
+  const ready = pickable().length, left = unsaved().length, n = Math.min(BATCH, left || ready), photos = c => `${c} Photo${c === 1 ? '' : 's'}`;
+  $('all').textContent = items.some(i => !i.done) ? 'Save All' : !ready ? 'Nothing to Save' : !toPhotos ? `Save ${photos(ready)}`
+    : left > BATCH || (left && left < ready) ? `Save Next ${n} (${left} Left)` : left ? `Save ${photos(left)}` : 'Save Again';
 }
 async function share(list) {
   try {
@@ -576,7 +671,7 @@ $('all').onclick = async () => {
   $('all').disabled = true; $('all').textContent = 'Packing\u2026';
   try { for (const [i, p] of packs.entries()) if (!await save(`cleaned-photos${packs.length > 1 ? '-' + (i + 1) : ''}.zip`, await Zip.pack(p))) break; }
   catch { say('Not enough memory to pack these together. Save them in smaller batches.'); }
-  $('all').textContent = 'Save All'; status();
+  status();
 };
 
 /* ---- input ---- */
@@ -595,8 +690,8 @@ for (const [id, by] of [['adds', 'more'], ['opts', 'set']]) $(id).addEventListen
 $('clear').onclick = () => { shut('opts'); $('sure').returnValue = 'no'; $('sure').showModal(); };
 $('sure').onclose = () => {
   if ($('sure').returnValue !== 'yes') return;
-  items.length = 0; queue = []; ignored = 0; current = null; $('list').textContent = '';
-  $('rings').textContent = ''; rings = []; $('pic').hidden = true; $('idle').hidden = false; $('now').textContent = $('res').textContent = '';
+  items.length = 0; queue = []; ignored = 0; current = null; browsing = false; $('list').textContent = '';
+  cancelAnimationFrame(tween); if (box) { rings = []; at = -1; cam = { k: 1, x: 0, y: 0 }; draw(); } $('pic').hidden = true; $('idle').hidden = false; $('now').textContent = $('res').textContent = '';
   say(''); screen(); status();
 };
 async function readEntry(e, out) {
