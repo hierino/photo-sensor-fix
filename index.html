@@ -3,106 +3,253 @@
 <head>
 <meta charset="utf-8">
 <title>Sensor dust remover</title>
-<meta name="claude:search" content="A tool that removes sensor dust spots from a batch of JPEG photos. You drop in photos or a folder, it repairs only the known dust positions that are visible in each one, and you compare before and after and save the results. A sky-blue page built around a 3:2 camera frame showing a map of the dust. Also called a spot remover or batch healing brush.">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="claude:search" content="A tool that removes sensor dust spots from a batch of JPEG photos. You drop in photos, a folder or a zip, it repairs only the known dust positions that are visible in each one, and you step through the repairs, compare original and cleaned, and save the results. It opens on a blue sky scattered with the sensor's dust, then becomes a photo viewer with a list beside it, in the style of an Apple app. Also called a spot remover or batch healing brush.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-180.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Dust remover">
-<meta name="theme-color" content="#6db3fb">
+<meta name="theme-color" content="#3f8ae6">
 <style>
-:root{color-scheme:light dark;--sky:light-dark(#6db3fb,#0f2f5c);--ink:light-dark(#0b1f3a,#eef5ff);--panel:light-dark(#fff,#0a1f3f);--line:light-dark(#0b1f3a2e,#eef5ff33);--red:light-dark(#c81e14,#ff6a5c);--btn:light-dark(#0b1f3a,#eef5ff);--btnt:light-dark(#fff,#0b1f3a)}
+/* Colours, type sizes and control sizes follow apple-design-skill's tokens; each colour is light, then dark. */
+:root{color-scheme:light dark;
+--label:light-dark(#000,#fff);--label-2:light-dark(rgba(60,60,67,.78),rgba(235,235,245,.65));
+--separator:light-dark(rgba(60,60,67,.29),rgba(110,110,118,.6));
+--cell:light-dark(#fff,#1c1c1e);--ground:light-dark(#ececf1,#0b0b0d);
+--fill:light-dark(rgba(120,120,128,.14),rgba(120,120,128,.28));
+--accent:light-dark(#007aff,#0a84ff);--accent-fill:light-dark(#0071ec,#0974df);--accent-text:light-dark(#0060c8,#5aabff);
+--red-fill:light-dark(#d42a21,#d83b31);--red-text:light-dark(#c4241b,#ff7a71);
+--segment:light-dark(#fff,#636366);--off:light-dark(#d9d9de,#48484c);--on:light-dark(#34c759,#30d158);
+--glass:light-dark(rgba(250,250,252,.78),rgba(34,34,37,.76));--edge:light-dark(rgba(255,255,255,.8),rgba(255,255,255,.14));
+--solid:light-dark(#f6f6f9,#242427);
+--sky:light-dark(#3f8ae6,#0b2650);--sky-2:light-dark(#b5dcff,#2f64a3);--on-sky:light-dark(#04142b,#fff);--speck:light-dark(#04142b,#01060f);
+--ctl:44px;--ease:cubic-bezier(.32,.72,0,1);
+--top:env(safe-area-inset-top,0px);--right:env(safe-area-inset-right,0px);--bottom:env(safe-area-inset-bottom,0px);--left:env(safe-area-inset-left,0px)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+@property --clear{syntax:"<number>";inherits:false;initial-value:1}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
-body{margin:0;background:var(--sky);color:var(--ink);font:16px/1.5 "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
-main{max-width:1100px;margin:auto;padding:clamp(16px,3vw,32px) max(16px,3vw) 48px}
-h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
-header p{margin:0 0 18px;max-width:62ch}
-#stage{position:relative;aspect-ratio:3/2;max-height:72vh;margin:auto;width:min(100%,108vh);border-radius:6px;overflow:hidden;background:linear-gradient(#2f7de0,#8ecbff 78%,#c9e7ff);color:#0b1f3a}
-#stage.over{outline:4px solid var(--red);outline-offset:4px}
-#map{position:absolute;inset:0;width:100%;height:100%}
-#ask{position:absolute;inset:auto 0 0;padding:clamp(20px,5%,56px) 16px clamp(18px,6%,48px);text-align:center;background:linear-gradient(#8ecbff00,#8ecbff 30%,#c9e7ff)}
-#ask strong{display:block;font-size:clamp(20px,3.4vw,30px);line-height:1.15}
-#ask p{margin:4px 0 14px}
-.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-#ask .row{justify-content:center}
-button{font:inherit;font-weight:600;min-height:44px;padding:8px 18px;border-radius:6px;border:2px solid var(--btn);background:transparent;color:inherit;cursor:pointer}
-button.main{background:var(--btn);color:var(--btnt)}
-#ask button{border-color:#0b1f3a}#ask button.main{background:#0b1f3a;color:#fff}
-button:disabled{opacity:.45;cursor:default}
-button[aria-pressed=true]{background:var(--btn);color:var(--btnt)}
-:focus-visible{outline:3px solid var(--red);outline-offset:3px}
-#view{position:absolute;inset:0;background:#10151c;cursor:zoom-in;touch-action:manipulation}
-#view.zoom{cursor:zoom-out}
-#pic{position:absolute;inset:0;margin:auto;transform-origin:0 0}
+html{-webkit-text-size-adjust:100%}
+html,body{height:100%}
+body{margin:0;background:var(--ground);color:var(--label);font:1.0625rem/1.375rem -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+h1,h2,p{margin:0}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:disabled{cursor:default}
+.i{width:1.25em;height:1.25em;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(1.6);backdrop-filter:blur(24px) saturate(1.6)}
+
+/* Buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:var(--ctl);padding:4px 18px;border-radius:999px;font-weight:600;background:var(--fill);transition:transform .15s,opacity .15s,background .15s}
+.btn:active:not(:disabled){transform:scale(.97);opacity:.85}
+.btn:disabled{opacity:.4}
+.btn.main{background:var(--accent-fill);color:#fff}
+.btn.danger{background:var(--red-fill);color:#fff}
+.btn.icon{width:var(--ctl);padding:0;flex:none;background:none}
+.btn.icon[aria-pressed=true]{background:light-dark(rgba(120,120,128,.24),rgba(150,150,160,.42))}
+@media(hover:hover){.btn:not(.main,.danger):hover:not(:disabled,[aria-pressed=true]){background:var(--fill)}#start .btn:hover,.main:hover:not(:disabled),.danger:hover{filter:brightness(1.12)}}
+
+/* Start: the sensor's own dust on a sky, already clean where the words are */
+#start{position:relative;height:100%;overflow:auto;display:grid;grid-template-rows:auto 1fr auto;background:linear-gradient(var(--sky),var(--sky-2));color:var(--on-sky);text-align:center;padding:calc(20px + var(--top)) calc(20px + var(--right)) calc(20px + var(--bottom)) calc(20px + var(--left))}
+#start>*{position:relative}
+#start>#map{position:absolute;inset:0;width:100%;height:100%;fill:var(--speck);-webkit-mask-image:radial-gradient(calc(var(--clear)*max(31rem,34vw)) calc(var(--clear)*min(20rem,38vh)),#0000 72%,#000);mask-image:radial-gradient(calc(var(--clear)*max(31rem,34vw)) calc(var(--clear)*min(20rem,38vh)),#0000 72%,#000);transition:--clear .7s var(--ease)}
+.over #start>#map{--clear:5}
+#swatch{background:var(--sky)}
+#start h1{font-size:.9375rem;line-height:1.25rem;font-weight:600}
+#ask{align-self:center;justify-self:center;max-width:46rem;padding:24px 0}
+#lead{font-size:clamp(2.125rem,min(1.3rem + 3.2vw,11vh),3.25rem);line-height:1.06;font-weight:700;letter-spacing:-.022em;text-wrap:balance}
+#ask p+p{margin:14px auto 26px;max-width:27rem;text-wrap:balance}
+#start :focus-visible{outline-color:var(--on-sky)}
+.picks{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+#start .btn{min-height:48px;padding-inline:22px;background:light-dark(rgba(255,255,255,.5),rgba(255,255,255,.16));color:var(--on-sky)}
+#start .main{background:var(--on-sky);color:light-dark(#fff,#04142b)}
+#fact{font-size:.8125rem;line-height:1.125rem}
+#start h1,#fact{justify-self:center;padding:5px 14px;border-radius:999px;background:light-dark(rgba(200,229,255,.85),rgba(11,38,80,.85))}
+
+/* Working: photo, its controls, and the list. Narrow screens stack them. */
+#app{position:relative;height:100%;overflow:auto;display:grid;grid-template:"head" auto "view" clamp(210px,43dvh,520px) "bar" auto "list" minmax(170px,1fr)/minmax(0,1fr);background:var(--cell);animation:in .35s var(--ease)}
+@keyframes in{from{opacity:0}}
+aside{display:contents}
+#head{grid-area:head;padding:calc(6px + var(--top)) calc(8px + var(--right)) 6px calc(16px + var(--left));background:var(--cell)}
+#head>div{display:flex;align-items:center;gap:2px}
+#head>div>div{flex:1}
+h2{font-size:1.375rem;line-height:1.75rem;font-weight:700;letter-spacing:-.015em}
+#title:focus-visible{outline:0}
+#sum,#note{font-size:.8125rem;line-height:1.125rem;color:var(--label-2);font-variant-numeric:tabular-nums}
+progress{appearance:none;display:block;width:calc(100% - 8px);height:4px;margin:6px 0 2px;border:0;border-radius:2px;overflow:hidden;background:var(--fill)}
+progress::-webkit-progress-bar{background:var(--fill)}progress::-webkit-progress-value{background:var(--accent);border-radius:2px;transition:width .3s}progress::-moz-progress-bar{background:var(--accent)}
+
+#view{grid-area:view;position:relative;overflow:hidden;background:var(--ground);cursor:zoom-in;touch-action:manipulation;padding:10px 0 64px;-webkit-user-select:none;user-select:none}
+#view.zoom{cursor:grab;touch-action:none}#view.drag{cursor:grabbing}
+#pic{position:absolute;transform-origin:0 0;transition:transform .4s var(--ease)}
+.drag #pic,#pic.still{transition:none}
 #pic img{position:absolute;inset:0;width:100%;height:100%;display:block}
-#pic i{position:absolute;border:2px solid #ff3b2f;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
-#tag{position:absolute;left:12px;top:12px;background:#10151ccc;color:#fff;padding:3px 10px;border-radius:4px;font-weight:600;pointer-events:none}
-.opts{gap:0 24px}
-.bar{margin:14px 0;justify-content:space-between}
-#now{font-weight:600;overflow-wrap:anywhere}
-label{display:inline-flex;gap:8px;align-items:center;min-height:44px}
-input[type=checkbox]{width:20px;height:20px;accent-color:var(--red)}
-section{background:var(--panel);border-radius:6px;padding:8px 18px 18px;margin-top:18px}
-#sum{margin:0;font-size:20px;font-weight:600}
-progress{width:100%;height:8px;accent-color:var(--red)}
-ul{list-style:none;margin:10px 0 0;padding:0;max-height:420px;overflow:auto;border-top:1px solid var(--line)}
-li{display:flex;border-bottom:1px solid var(--line)}
-li button{border:0;border-radius:0;font-weight:400;text-align:left;padding:10px 8px}
-li .pick{flex:1;display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px}
-li .pick[aria-current=true]{background:light-dark(#d8ebff,#1b3f73)}
-li .name{overflow-wrap:anywhere}li .hit{color:var(--red);font-weight:600}
-#msg{margin:10px 0 0;color:var(--red);font-weight:600}
-@media(prefers-reduced-motion:no-preference){#pic{transition:transform .2s}}
+#rings{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:#ffd60a;stroke-width:calc(var(--px)*var(--line));pointer-events:none}
+#rings circle:first-child{stroke:rgba(0,0,0,.6);stroke-width:calc(var(--px)*(var(--line) + 1.5))}
+#rings g{transition:opacity .25s}.tour #rings g:not(.at){opacity:.35}
+.unmarked #rings{display:none}
+#idle{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;padding:16px 32px;text-align:center;color:var(--label-2);cursor:default}
+#tour{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;border-radius:999px;box-shadow:inset 0 0 0 .5px var(--edge),0 1px 6px rgba(0,0,0,.18);cursor:default}
+#step{min-width:8.6em;text-align:center;font-size:.9375rem;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+#bar{grid-area:bar;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px calc(8px + var(--right)) 8px calc(16px + var(--left));background:var(--cell);border-bottom:.5px solid var(--separator)}
+#what{flex:1 0 100%}
+#now{font-weight:600}
+#now,#what p,.pick b,.pick small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#res{font-size:.8125rem;line-height:1.125rem;color:var(--label-2)}
+.seg{display:flex;flex:1;max-width:260px;margin-right:auto;padding:2px;border-radius:999px;background:var(--fill)}
+.seg,.seg button{min-width:max-content}
+.seg button{position:relative;flex:1;min-height:32px;padding:0 14px;border-radius:999px;font-size:.9375rem;font-weight:500}
+.seg button::before{content:"";position:absolute;inset:-6px 0}
+.seg [aria-pressed=true]{background:var(--segment);box-shadow:0 1px 3px rgba(0,0,0,.18);font-weight:600}
+.seg button:disabled{opacity:.45}
+#all{position:fixed;z-index:3;left:calc(16px + var(--left));right:calc(16px + var(--right));bottom:calc(12px + var(--bottom));min-height:50px;box-shadow:0 2px 14px rgba(0,0,0,.22)}
+#all:disabled{opacity:1;background:light-dark(#d5d5db,#3a3a3d);color:light-dark(#55555b,#b4b4ba);box-shadow:none}
+
+#list{grid-area:list;list-style:none;margin:0;overflow:auto;overscroll-behavior:contain;background:var(--cell);padding:4px calc(8px + var(--right)) calc(76px + var(--bottom)) calc(8px + var(--left));--fade:linear-gradient(#000 calc(100% - 84px - var(--bottom)),#0000 calc(100% - 30px - var(--bottom)));-webkit-mask-image:var(--fade);mask-image:var(--fade)}
+.pick{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:center;gap:0 10px;width:100%;min-height:52px;padding:6px 10px;border-radius:12px;text-align:left}
+.pick b{font-weight:400}
+.pick small{font-size:.8125rem;line-height:1.125rem;color:var(--label-2)}
+.pick[aria-disabled=true]{cursor:default}
+.pick[aria-current=true]{background:var(--fill)}.pick[aria-current=true] b{color:var(--accent-text);font-weight:600}
+.pick:focus-visible{outline-offset:-3px}
+.pick .i,.spin{width:20px;height:20px;color:var(--label-2)}
+.pick .done{padding:4px;border-radius:50%;background:var(--accent-fill);color:#fff;stroke-width:3.5}
+.pick .bad,.pick .bad~span small{color:var(--red-text)}
+.pick .bad~span small{white-space:normal}
+@media(hover:hover){.pick:not([aria-disabled=true],[aria-current=true]):hover{background:light-dark(rgba(120,120,128,.07),rgba(120,120,128,.14))}}
+.spin{display:block;border:2.5px solid var(--fill);border-top-color:var(--accent);border-radius:50%;animation:spin .9s linear infinite}
+@keyframes spin{to{rotate:1turn}}
+
+/* Menus, options, messages */
+[popover]{inset:auto;margin:0;border:0;padding:6px;width:min(var(--w),calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;color:var(--label);border-radius:20px;box-shadow:inset 0 0 0 .5px var(--edge),0 0 0 .5px var(--separator),0 10px 36px rgba(0,0,0,.24)}
+#adds{--w:240px}#opts{--w:350px}
+.item{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:8px 12px;border-radius:14px;text-align:left}
+button.item:hover{background:var(--fill)}
+label.item{justify-content:space-between;cursor:pointer}
+.item small{display:block;font-size:.8125rem;line-height:1.125rem;color:var(--label-2)}
+.red{color:var(--red-text)}
+hr{border:0;border-top:.5px solid var(--separator);margin:6px 12px}
+input[type=checkbox]{appearance:none;flex:none;position:relative;width:51px;height:31px;margin:0;border-radius:999px;background:var(--off);cursor:pointer;transition:background .25s}
+input[type=checkbox]::after{content:"";position:absolute;inset:2px auto auto 2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.2);transition:transform .25s var(--ease)}
+input[type=checkbox]:checked{background:var(--on)}input[type=checkbox]:checked::after{transform:translateX(20px)}
+dialog{width:min(330px,calc(100vw - 40px));border:0;border-radius:28px;padding:22px;background:var(--solid);color:var(--label);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(0,0,0,.35)}
+dialog h2{font-size:1.0625rem;line-height:1.375rem;letter-spacing:0}
+dialog p{margin:6px 0 20px;font-size:.9375rem;line-height:1.25rem;color:var(--label-2)}
+dialog form{display:grid;grid-template-columns:1fr 1fr;gap:10px}dialog .btn{padding-inline:8px;min-height:44px}
+#msg{position:fixed;z-index:5;top:calc(12px + var(--top));left:0;right:0;margin:auto;width:fit-content;max-width:min(520px,calc(100vw - 24px));display:flex;align-items:center;gap:10px;padding:6px 6px 6px 16px;border-radius:24px;background:var(--solid);color:var(--label);font-size:.9375rem;line-height:1.25rem;box-shadow:0 0 0 .5px var(--separator),0 8px 30px rgba(0,0,0,.25)}
+#msg>.i{color:var(--red-text)}
+#text{padding-block:6px;overflow-wrap:anywhere}
+#drop{position:fixed;inset:10px;z-index:4;display:none;place-items:center;border-radius:24px;box-shadow:0 0 0 4px var(--accent);pointer-events:none}
+.over #app~#drop{display:grid}.over #app[hidden]~#drop{display:none}
+#drop span{padding:12px 22px;border-radius:999px;background:var(--accent-fill);color:#fff;font-weight:600}
+
+/* Wide, or a phone on its side: list at the leading edge, photo running under the toolbar */
+@media(min-width:900px),(min-width:640px) and (max-height:500px){
+#app{overflow:hidden;background:none;grid-template:"side bar" auto "side view" minmax(0,1fr)/clamp(250px,25vw,330px) minmax(0,1fr)}
+aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--top)) 0 calc(8px + var(--bottom)) calc(8px + var(--left));border-radius:20px;overflow:hidden;background:var(--cell);box-shadow:0 0 0 .5px var(--separator),0 1px 4px rgba(0,0,0,.05)}
+#head{padding:10px 8px 8px 16px}
+#list{flex:1;padding:4px 8px 8px;--fade:none}
+#view{grid-area:1/2/3/3;padding:calc(84px + var(--top)) 20px 72px}
+#bar{z-index:1;flex-wrap:nowrap;align-self:start;margin:calc(8px + var(--top)) calc(8px + var(--right)) 0 8px;padding:7px 7px 7px 18px;border:0;border-radius:26px;background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(1.6);backdrop-filter:blur(24px) saturate(1.6);box-shadow:inset 0 0 0 .5px var(--edge),0 1px 6px rgba(0,0,0,.12)}
+#what{flex:1 1 0}
+.seg{flex:none;margin:0 6px 0 0}
+#all{position:static;min-height:var(--ctl);margin-left:4px;box-shadow:none;white-space:nowrap}
+#tour{bottom:calc(14px + var(--bottom))}
+}
+@media(min-width:640px) and (max-height:500px){#view{padding:calc(70px + var(--top)) 8px 8px}#what{display:none}.seg{margin:0 auto 0 0}#bar{padding-left:8px}}
+@media(min-width:900px) and (pointer:fine){:root{--ctl:36px}body{font-size:.9375rem;line-height:1.25rem}#start{font-size:1.0625rem;line-height:1.5rem}.pick{min-height:46px;padding-block:5px}.seg button{min-height:32px}}
+@media(prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01ms!important;transition-duration:.01ms!important}.spin{animation:none!important;border-style:dotted}}
+@media(prefers-reduced-transparency:reduce){:root{--glass:var(--solid)}.glass,#bar{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
+@media(prefers-contrast:more){:root{--label-2:var(--label);--separator:var(--label);--glass:var(--solid);--edge:var(--label)}}
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>Sensor dust remover</h1>
-    <p>Repairs the known dust spots, only where they show. The rest of each photo stays exactly as it was, and photos never leave this device.</p>
-  </header>
+<!-- Icons: Lucide 0.460.0, ISC License, Copyright (c) Lucide Contributors 2022; portions Copyright (c) Cole Bemis 2013-2022 (Feather, MIT). https://lucide.dev/license -->
+<svg hidden>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-sliders-horizontal" viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/></symbol>
+  <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/></symbol>
+  <symbol id="i-circle-dashed" viewBox="0 0 24 24"><path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-triangle-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-images" viewBox="0 0 24 24"><path d="M18 22H4a2 2 0 0 1-2-2V6"/><path d="m22 13-1.296-1.296a2.41 2.41 0 0 0-3.408 0L11 18"/><circle cx="12" cy="8" r="2"/><rect width="16" height="16" x="6" y="2" rx="2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-file-archive" viewBox="0 0 24 24"><path d="M10 12v-1"/><path d="M10 18v-2"/><path d="M10 7V6"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M15.5 22H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v16a2 2 0 0 0 .274 1.01"/><circle cx="10" cy="20" r="2"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+</svg>
 
-  <div id="stage">
-    <svg id="map" viewBox="0 0 1620 1080" role="img" aria-label="Map of the known dust spots on the sensor"></svg>
-    <div id="ask">
-      <strong id="lead">Drop photos, a folder or a zip here</strong>
-      <p>The specks are your dust map</p>
-      <div class="row"><button class="main" id="pickFiles">Choose photos</button><button id="pickDir">Choose folder</button><button id="pickZip">Choose zip</button></div>
-    </div>
-    <div id="view" hidden><div id="pic"><img id="before" alt="Original photo"><img id="after" alt="Cleaned photo"></div><span id="tag"></span></div>
+<main id="start">
+  <span id="swatch" hidden></span>
+  <svg id="map" aria-hidden="true" preserveAspectRatio="xMidYMid slice"><g></g></svg>
+  <h1>Sensor dust remover</h1>
+  <div id="ask">
+    <p id="lead">Drop photos, a folder or a zip</p>
+    <p>Dust is repaired only where it shows. The rest of each photo stays exactly as it was, and photos never leave this device.</p>
+    <div class="picks"><button class="btn main" id="pickFiles"><svg class="i" aria-hidden="true"><use href="#i-images"/></svg>Choose Photos</button><button class="btn" id="pickDir"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Choose Folder</button><button class="btn" id="pickZip"><svg class="i" aria-hidden="true"><use href="#i-file-archive"/></svg>Choose Zip</button></div>
   </div>
-  <input type="file" id="files" accept="image/jpeg,.jpg,.jpeg" multiple hidden>
-  <input type="file" id="dir" webkitdirectory hidden>
-  <input type="file" id="zip" accept=".zip,application/zip" multiple hidden>
-
-  <div class="row bar" id="tools" hidden>
-    <span id="now"></span>
-    <div class="row">
-      <label><input type="checkbox" id="marks" checked>Circle repairs</label>
-      <button id="orig" aria-pressed="false">Show original</button>
-      <button id="one">Save this photo</button>
-    </div>
-  </div>
-
-  <section id="batch" hidden>
-    <div class="row bar">
-      <p id="sum" aria-live="polite"></p>
-      <div class="row">
-        <button id="more">Add photos</button><button id="clear">Clear</button>
-        <button class="main" id="all">Save all</button>
-      </div>
-    </div>
-    <progress id="prog" max="1" value="0" aria-label="Photos processed"></progress>
-    <div class="row opts">
-      <label><input type="checkbox" id="only">Save only photos that were changed</label>
-      <label id="fastBox"><input type="checkbox" id="fast"><span id="fastText"></span></label>
-    </div>
-    <p id="msg" role="alert" hidden></p>
-    <ul id="list"></ul>
-  </section>
+  <p id="fact"></p>
 </main>
+
+<main id="app" hidden>
+  <aside>
+    <div id="head">
+      <div>
+        <div><h2 id="title" tabindex="-1">Photos</h2><p id="sum" aria-live="polite"></p></div>
+        <button class="btn icon" id="more" aria-label="Add photos" title="Add photos"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+        <button class="btn icon" id="set" popovertarget="opts" aria-label="Options" title="Options"><svg class="i" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg></button>
+      </div>
+      <p id="note" hidden></p>
+      <progress id="prog" max="1" value="0" aria-label="Photos checked"></progress>
+    </div>
+    <ul id="list"></ul>
+  </aside>
+
+  <div id="bar">
+    <div id="what"><p id="now"></p><p id="res"></p></div>
+    <div class="seg" role="group" aria-label="Version shown"><button id="orig" aria-pressed="false">Original</button><button id="clean" aria-pressed="true">Cleaned</button></div>
+    <button class="btn icon" id="near" aria-pressed="false" aria-label="Zoom in" title="Zoom in"><svg class="i" aria-hidden="true"><use href="#i-zoom-in"/></svg></button>
+    <button class="btn icon" id="marks" aria-pressed="true" aria-label="Circle repairs" title="Circle repairs"><svg class="i" aria-hidden="true"><use href="#i-circle-dashed"/></svg></button>
+    <button class="btn icon" id="one" aria-label="Save this photo" title="Save this photo"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg></button>
+    <button class="btn main" id="all">Save All</button>
+  </div>
+
+  <div id="view">
+    <div id="pic" hidden><img id="before" alt="Original photo" draggable="false"><img id="after" alt="Cleaned photo" draggable="false"><svg id="rings" aria-hidden="true"></svg></div>
+    <div id="idle"><span class="spin"></span><p id="wait"></p></div>
+    <div id="tour" class="glass" role="group" aria-label="Repairs" hidden><button class="btn icon" id="prev" aria-label="Previous repair"><svg class="i" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><span id="step" aria-live="polite"></span><button class="btn icon" id="next" aria-label="Next repair"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></button></div>
+  </div>
+</main>
+
+<div id="adds" class="glass" popover>
+  <button class="item" id="addFiles"><svg class="i" aria-hidden="true"><use href="#i-images"/></svg>Photos</button>
+  <button class="item" id="addDir"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Folder</button>
+  <button class="item" id="addZip"><svg class="i" aria-hidden="true"><use href="#i-file-archive"/></svg>Zip</button>
+</div>
+<div id="opts" class="glass" popover>
+  <label class="item"><span>Save Only Changed Photos<small>Leaves out photos with no visible dust.</small></span><input type="checkbox" role="switch" id="only"></label>
+  <label class="item" id="fastBox"><span>Full Speed<small id="fastText"></small></span><input type="checkbox" role="switch" id="fast"></label>
+  <hr>
+  <button class="item red" id="clear">Remove All Photos…</button>
+</div>
+<dialog id="sure" aria-labelledby="sureHead" aria-describedby="sureText">
+  <h2 id="sureHead">Remove all photos from the list?</h2>
+  <p id="sureText">The original files are not touched. Cleaned copies that have not been saved will be lost.</p>
+  <form method="dialog"><button class="btn" value="no">Cancel</button><button class="btn danger" value="yes">Remove</button></form>
+</dialog>
+<div id="msg" role="alert" hidden><svg class="i" aria-hidden="true"><use href="#i-triangle-alert"/></svg><span id="text"></span><button class="btn icon" id="hush" aria-label="Dismiss message"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+<div id="drop" aria-hidden="true"><span>Drop to add</span></div>
+
+<input type="file" id="files" accept="image/jpeg,.jpg,.jpeg" multiple hidden>
+<input type="file" id="dir" webkitdirectory hidden>
+<input type="file" id="zip" accept=".zip,application/zip" multiple hidden>
 <script src="jpeg.js"></script>
 <script src="dust.js"></script>
 <script src="zip.js"></script>
@@ -112,15 +259,24 @@ const $ = id => document.getElementById(id);
 const items = [];
 let current = null, urls = [], zoomed = false, ignored = 0;
 
-$('map').innerHTML = Dust.DUST.map(([x, y, s]) => `<circle cx="${x}" cy="${y}" r="${3 + Math.sqrt(s) * 1.7}" fill="#0b1f3a" opacity="${Math.min(.9, .35 + s / 25)}"/>`).join('');
+const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+
+/* The start screen shows the dust map itself, turned on its side when the window is tall. */
+$('map').firstChild.innerHTML = Dust.DUST.map(([x, y, s]) => `<circle cx="${x}" cy="${y}" r="${3 + Math.sqrt(s) * 1.7}" opacity="${Math.min(.9, .35 + s / 25)}"/>`).join('');
+$('fact').textContent = `The specks are your dust map: ${Dust.DUST.length} places, drawn where they fall in a photo`;
+const tall = matchMedia('(max-aspect-ratio: 1/1)');
+const turnMap = () => { $('map').setAttribute('viewBox', tall.matches ? '0 0 1080 1620' : '0 0 1620 1080'); $('map').firstChild.setAttribute('transform', tall.matches ? 'translate(1080 0) rotate(90)' : ''); };
+tall.onchange = turnMap; turnMap();
+
 const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // iPads say Macintosh
-if (!('webkitdirectory' in $('dir')) || phone) $('pickDir').hidden = true;
-if (phone) $('pickZip').hidden = true;
-else { $('files').accept += ',.zip,application/zip'; $('more').textContent = 'Add photos or zip'; }
+if (!('webkitdirectory' in $('dir')) || phone) $('pickDir').hidden = $('addDir').hidden = true;
+if (phone) $('pickZip').hidden = true;                       // with photos the only choice, Add needs no menu
+else { $('files').accept += ',.zip,application/zip'; $('more').setAttribute('popovertarget', 'adds'); }
 // On a phone, save through the share sheet ("Save Images" puts them in Photos). Unchanged
 // photos are already in the library, so by default they are not saved again.
 const toPhotos = phone && !self.claude && !!navigator.canShare?.({ files: [new File(['x'], 'x.jpg', { type: 'image/jpeg' })] });
 if (phone) $('lead').textContent = 'Choose the photos to clean';
+if (toPhotos) $('one').innerHTML = icon('share');
 if (toPhotos) $('only').checked = true;
 if (!self.claude && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -131,7 +287,7 @@ let queue = [], spawned = 0, inline = false, inlineBusy = false, works = false;
 const CORES = navigator.hardwareConcurrency || 2, USUAL = phone ? 1 : Math.max(1, Math.min(3, CORES >> 1)), FULL = Math.min(16, CORES - 1);
 let limit = USUAL;
 $('fastBox').hidden = phone || FULL <= USUAL;
-$('fastText').textContent = `Full speed: ${FULL} photos at once, for a powerful PC`;
+$('fastText').textContent = `Checks ${FULL} photos at once. For a powerful computer.`;
 try { $('fast').checked = localStorage.getItem('full-speed') === '1'; } catch {}
 const speed = () => { limit = !$('fastBox').hidden && $('fast').checked ? FULL : USUAL; };
 $('fast').onchange = () => { speed(); try { localStorage.setItem('full-speed', $('fast').checked ? '1' : '0'); } catch {} pump(); };
@@ -144,8 +300,8 @@ function trouble(it) {
   else if (limit > 1 && limit >= it.limit) {                 // several failing together count once
     limit >>= 1; say('Memory ran short, so fewer photos are being checked at once.');
   }
-  it.tries = (it.tries || 0) + 1;
-  if (it.tries > 3) finish(it, { error: 'could not be processed' }); else if (items.includes(it)) queue.unshift(it);
+  it.working = false; it.tries = (it.tries || 0) + 1;
+  if (it.tries > 3) finish(it, { error: 'could not be processed' }); else if (items.includes(it)) { queue.unshift(it); row(it); }
 }
 function spawn() {
   let w;
@@ -168,12 +324,12 @@ function pump() {
   while (queue.length && !inline && waiting.size < limit) {
     const w = idle.pop() || spawn();
     if (!w) break;
-    const it = w.job = queue.shift(); it.limit = limit; waiting.set(it.id, it); w.postMessage({ id: it.id, file: it.file, entry: it.entry });
+    const it = w.job = queue.shift(); it.limit = limit; waiting.set(it.id, it); w.postMessage({ id: it.id, file: it.file, entry: it.entry }); working(it);
   }
   if (!queue.length) while (idle.length) stop(idle.pop());
   if (inline && queue.length && !inlineBusy) {
     inlineBusy = true;
-    const it = queue.shift();
+    const it = queue.shift(); working(it);
     setTimeout(async () => {
       let r;
       try {
@@ -184,6 +340,7 @@ function pump() {
     }, 30);
   }
 }
+const working = it => { it.working = true; if (items.includes(it)) row(it); };
 /* The original photo. One inside a zip is unpacked when needed and not kept, so big zips stay cheap. */
 const source = async it => it.file || new File([await Zip.open(it.entry)], base(it.path), { type: 'image/jpeg', lastModified: it.time });
 let nextId = 1;
@@ -202,8 +359,8 @@ async function add(files) {
     if (!/\.jpe?g$/i.test(it.path) && it.file?.type !== 'image/jpeg') { if (!base(it.path).startsWith('.')) ignored++; continue; }
     it.id = nextId++; items.push(it); queue.push(it); row(it);
   }
-  $('ask').hidden = items.length > 0; $('batch').hidden = !items.length && !ignored && !bad.length;
-  say(bad.join(' ')); status(); pump();
+  if (!items.length && ignored) { bad.push(`${ignored} file${ignored > 1 ? 's' : ''} ignored. Only JPEG photos can be cleaned.`); ignored = 0; }
+  say(bad.join(' ')); screen(); status(); pump();
 }
 function finish(it, r) {
   if (!items.includes(it)) return;
@@ -213,25 +370,56 @@ function finish(it, r) {
   if (!current && !it.error) show(it);
 }
 
+/* Start screen or working screen. Focus moves along, since the button that had it is gone. */
+function screen() {
+  const work = items.length > 0;
+  if ($('app').hidden === work) {
+    $('app').hidden = !work; $('start').hidden = work;
+    $(work ? 'title' : 'pickFiles').focus({ preventScroll: true });
+  }
+  tint();
+}
+/* The browser's own bars take the colour at the top of the page. */
+const tint = () => { document.querySelector('meta[name=theme-color]').content = getComputedStyle($('start').hidden ? $('head') : $('swatch')).backgroundColor; };
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', tint);
+
 /* ---- list ---- */
+const result = it => {
+  const n = it.spots?.length;
+  return !it.done ? (it.working ? 'Checking' : 'Waiting') : it.error ? 'Not cleaned: ' + it.error : it.skipped ? 'Unchanged: ' + it.skipped : n ? `${n} spot${n > 1 ? 's' : ''} removed` : 'No visible dust, unchanged';
+};
 function row(it) {
   if (!it.li) {
     it.li = document.createElement('li');
-    it.li.innerHTML = '<button class="pick"><span class="name"></span><span class="res"></span></button>';
-    it.li.querySelector('.name').textContent = it.path;
-    it.li.firstChild.onclick = () => { if (it.done && !it.error) { show(it); $('stage').scrollIntoView({ block: 'nearest' }); } };
+    it.li.innerHTML = '<button class="pick"><span></span><span><b></b><small></small></span></button>';
+    it.li.querySelector('b').textContent = base(it.path);
+    it.li.firstChild.title = it.path;
+    it.li.firstChild.onclick = () => { if (it.done && !it.error) show(it); };
     $('list').append(it.li);
   }
-  const res = it.li.querySelector('.res'), n = it.spots?.length;
-  res.textContent = !it.done ? 'Waiting' : it.error ? 'Not cleaned: ' + it.error : it.skipped ? 'Unchanged: ' + it.skipped : n ? `${n} spot${n > 1 ? 's' : ''} removed` : 'No visible dust, unchanged';
-  res.className = 'res' + (n || it.error ? ' hit' : '');
+  const dir = it.path.split('/').slice(0, -1).join('/'), b = it.li.firstChild;
+  it.li.querySelector('small').textContent = result(it) + (dir && !it.error ? ' \u00b7 ' + dir : '');
+  b.setAttribute('aria-disabled', !it.done || !!it.error);
+  const t = document.createElement('template');
+  t.innerHTML = !it.done ? (it.working ? '<span class="spin"></span>' : icon('clock')) : it.error ? icon('triangle-alert', 'bad') : it.spots.length ? icon('check', 'done') : icon('minus');
+  b.firstChild.replaceWith(t.content);
 }
+/* Up and down arrows move through the photos. */
+$('list').onkeydown = e => {
+  const way = { ArrowDown: 'nextElementSibling', ArrowUp: 'previousElementSibling' }[e.key], li = e.target.closest('li');
+  if (!way || !li?.[way]) return;
+  e.preventDefault(); li[way].firstChild.focus(); li[way].firstChild.click();
+};
 function status() {
   const done = items.filter(i => i.done), hit = done.filter(i => i.out).length, busy = done.length < items.length;
-  $('sum').textContent = (!items.length ? 'No photos to clean' : busy ? `Checking ${done.length + 1} of ${items.length}` : `${hit} of ${items.length} photo${items.length === 1 ? '' : 's'} cleaned`) + (ignored ? `. ${ignored} file${ignored > 1 ? 's' : ''} ignored, only JPEGs work` : '');
+  $('sum').textContent = busy ? `Checking ${done.length + 1} of ${items.length}` : `${hit} of ${items.length} photo${items.length === 1 ? '' : 's'} cleaned`;
+  $('note').hidden = !ignored; $('note').textContent = `${ignored} other file${ignored > 1 ? 's' : ''} ignored, only JPEGs work`;
   $('prog').max = items.length || 1; $('prog').value = done.length; $('prog').hidden = !busy;
   $('all').disabled = busy || !pickable().length;
+  $('wait').textContent = busy ? 'The first photo appears here once it is checked' : 'None of these photos could be cleaned. The list says why.';
+  $('idle').firstChild.hidden = !busy;
   if (toPhotos) shareLabel();
+  tools();
 }
 
 /* ---- viewer ---- */
@@ -255,43 +443,93 @@ async function show(it) {
   $('before').src = urls[0]; $('after').src = urls[1];
   const turn = { 3: (x, y) => [1 - x, 1 - y], 6: (x, y) => [1 - y, x], 8: (x, y) => [y, 1 - x] }[o] || ((x, y) => [x, y]);
   it.aspect = o === 6 || o === 8 ? it.h / it.w : it.w / it.h;
-  $('pic').querySelectorAll('i').forEach(e => e.remove());
-  for (const s of it.spots) {
-    const [x, y] = turn((s.x + .5) / it.w, (s.y + .5) / it.h), e = document.createElement('i');
-    e.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${Math.max(1.1, 260 * s.r / (o === 6 || o === 8 ? it.h : it.w))}%;aspect-ratio:1`;
-    $('pic').append(e);
-  }
-  $('map').style.display = 'none'; $('view').hidden = $('tools').hidden = false;
-  $('now').textContent = it.path;
+  $('rings').setAttribute('viewBox', `0 0 ${it.aspect} 1`);
+  $('rings').innerHTML = it.spots.map(() => '<g><circle/><circle/></g>').join('');
+  rings = it.spots.map((s, i) => {
+    const [x, y] = turn((s.x + .5) / it.w, (s.y + .5) / it.h), el = $('rings').children[i];
+    for (const c of el.children) { c.setAttribute('cx', x * it.aspect); c.setAttribute('cy', y); }
+    return { x, y, el, r: it.aspect * Math.max(.0055, 1.3 * s.r / (o === 6 || o === 8 ? it.h : it.w)) };
+  }).sort((a, b) => a.x - b.x);
+  at = -1;
+  $('pic').hidden = false; $('idle').hidden = true;
+  $('now').textContent = base(it.path); $('now').title = it.path; $('res').textContent = result(it);
   items.forEach(i => i.li.firstChild.setAttribute('aria-current', i === it));
-  original(false); zoom(null); marks();
+  it.li.scrollIntoView({ block: 'nearest' });
+  original(false); zoom(null); tools();
 }
+/* Which controls make sense for the photo on show. */
+function tools() {
+  $('orig').disabled = $('clean').disabled = $('marks').disabled = !current?.out;
+  $('near').disabled = $('one').disabled = !current;
+  $('tour').hidden = !rings.length;
+  $('step').textContent = at < 0 ? `${rings.length} repair${rings.length === 1 ? '' : 's'}` : `Repair ${at + 1} of ${rings.length}`;
+}
+
+/* The photo fits inside the padding of #view, clear of the bars, and may run under them when zoomed in. */
+const ZOOM = 5;
+let rings = [], at = -1, box = null, pos = [0, 0];
 function fit() {
-  if (!current) return;
-  const W = $('view').clientWidth, H = $('view').clientHeight, w = Math.min(W, H * current.aspect);
-  $('pic').style.width = w + 'px'; $('pic').style.height = w / current.aspect + 'px';
+  const v = $('view'), c = getComputedStyle(v), [t, r, b, l] = ['Top', 'Right', 'Bottom', 'Left'].map(k => parseFloat(c['padding' + k]));
+  const W = v.clientWidth - l - r, H = v.clientHeight - t - b, w = Math.min(W, H * current.aspect), h = w / current.aspect;
+  box = { l, t, W, H, w, h, x: l + (W - w) / 2, y: t + (H - h) / 2 };
+  Object.assign($('pic').style, { left: box.x + 'px', top: box.y + 'px', width: w + 'px', height: h + 'px' });
 }
-function zoom(at) {
-  zoomed = !!at; fit(); $('view').classList.toggle('zoom', zoomed);
-  if (!at) { $('pic').style.transform = 'none'; return; }
-  const k = 5, p = $('pic'), v = $('view');
-  p.style.transform = `translate(${v.clientWidth / 2 - p.offsetLeft - at[0] * k}px,${v.clientHeight / 2 - p.offsetTop - at[1] * k}px) scale(${k})`;
+function place(x, y) {                                       // where the photo's corner goes when zoomed in
+  const keep = (p, from, room, size) => size <= room ? from + (room - size) / 2 : Math.min(from, Math.max(from + room - size, p));
+  pos = [keep(x, 0, $('view').clientWidth, box.w * ZOOM), keep(y, box.t, box.H, box.h * ZOOM)];
+  $('pic').style.transform = `translate(${pos[0] - box.x}px,${pos[1] - box.y}px) scale(${ZOOM})`;
+}
+/* Zoom in on a point given as fractions of the photo, or back out with null. */
+function zoom(p) {
+  if (!p) at = -1;
+  zoomed = !!p; fit(); $('view').classList.toggle('zoom', zoomed);
+  $('near').setAttribute('aria-pressed', zoomed);
+  $('view').classList.toggle('tour', at >= 0);
+  /* Rings are drawn in photo heights; --px is one screen pixel in those. Each stays wide enough to see into. */
+  const px = 1 / box.h / (zoomed ? ZOOM : 1), line = zoomed ? 2.5 : box.w < 600 ? 1.25 : 2;
+  $('rings').style.setProperty('--px', px + 'px'); $('rings').style.setProperty('--line', line);
+  rings.forEach((r, i) => { r.el.classList.toggle('at', i === at); for (const c of r.el.children) c.setAttribute('r', Math.max(r.r, px * 4) + px * line); });
+  if (p) place(box.l + box.W / 2 - p[0] * box.w * ZOOM, box.t + box.H / 2 - p[1] * box.h * ZOOM);
+  else { $('pic').style.transform = 'none'; tools(); }
 }
 function original(on) {
   $('after').style.visibility = on ? 'hidden' : 'visible';
-  $('orig').setAttribute('aria-pressed', on);
-  $('tag').textContent = on ? 'Original' : current.out ? 'Cleaned' : 'Unchanged';
-  $('orig').disabled = !current.out;
+  $('orig').setAttribute('aria-pressed', on); $('clean').setAttribute('aria-pressed', !on);
 }
-const marks = () => $('pic').querySelectorAll('i').forEach(e => { e.hidden = !$('marks').checked; e.style.borderWidth = zoomed ? '.5px' : '2px'; });
-$('view').onclick = e => { const r = $('pic').getBoundingClientRect(); zoom(zoomed ? null : [e.clientX - r.left, e.clientY - r.top]); marks(); };
-$('marks').onchange = marks;
-$('orig').onclick = () => original($('orig').getAttribute('aria-pressed') !== 'true');
-const sizer = new ResizeObserver(() => { if (current) { zoom(null); marks(); } }); sizer.observe($('stage'));
+function visit(way) {
+  at = at < 0 ? (way > 0 ? 0 : rings.length - 1) : (at + way + rings.length) % rings.length;
+  zoom([rings[at].x, rings[at].y]); tools();
+}
+$('prev').onclick = () => visit(-1);
+$('next').onclick = () => visit(1);
+$('near').onclick = () => { at = -1; zoom(zoomed ? null : [.5, .5]); tools(); };
+$('orig').onclick = () => original(true);
+$('clean').onclick = () => original(false);
+$('marks').onclick = () => { const on = $('marks').getAttribute('aria-pressed') !== 'true'; $('marks').setAttribute('aria-pressed', on); $('view').classList.toggle('unmarked', !on); };
+
+/* Click to zoom in there, drag to look around, click again to zoom out. */
+let grab = null;
+$('view').onpointerdown = e => { if (current && e.button === 0 && !e.target.closest('#tour')) grab = { x: e.clientX, y: e.clientY, from: pos, moved: false }; };
+$('view').onpointermove = e => {
+  if (!grab || !zoomed) return;
+  const dx = e.clientX - grab.x, dy = e.clientY - grab.y;
+  if (!grab.moved && Math.hypot(dx, dy) < 6) return;
+  if (!grab.moved) { grab.moved = true; $('view').setPointerCapture(e.pointerId); $('view').classList.add('drag'); }
+  place(grab.from[0] + dx, grab.from[1] + dy);
+};
+$('view').onpointercancel = () => { grab = null; $('view').classList.remove('drag'); };
+$('view').onclick = e => {
+  const g = grab; grab = null; $('view').classList.remove('drag');
+  if (!g || g.moved) return;
+  const r = $('pic').getBoundingClientRect();
+  zoom(zoomed ? null : [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]);
+};
+const sizer = new ResizeObserver(() => { if (current && $('view').clientWidth) { $('pic').classList.add('still'); zoom(null); requestAnimationFrame(() => $('pic').classList.remove('still')); } }); sizer.observe($('view'));
 
 /* ---- saving ---- */
 function pickable() { return items.filter(i => i.done && !i.error && (i.out || !$('only').checked)); }
-const say = t => { $('msg').textContent = t; $('msg').hidden = !t; };
+const say = t => { $('text').textContent = t; $('msg').hidden = !t; };
+$('hush').onclick = () => say('');
 const saver = self.claude?.use ? claude.use('downloads') : null;
 async function save(filename, data) {
   if (!saver) {
@@ -312,7 +550,7 @@ $('one').onclick = () => { say(''); if (toPhotos) share([current]); else (async 
 const BATCH = 20, unsaved = () => pickable().filter(i => !i.saved);
 function shareLabel() {
   const left = unsaved().length, n = Math.min(BATCH, left || pickable().length);
-  $('all').textContent = left > BATCH || (left && left < pickable().length) ? `Save next ${n} (${left} left)` : left ? 'Save all' : 'Save again';
+  $('all').textContent = left > BATCH || (left && left < pickable().length) ? `Save Next ${n} (${left} Left)` : left ? 'Save All' : 'Save Again';
 }
 async function share(list) {
   try {
@@ -335,34 +573,45 @@ $('all').onclick = async () => {
   for (const f of list) { let p = f.path, n = 2; while (used.has(p.toLowerCase())) p = f.path.replace(/(\.\w+)?$/, ` (${n++})$1`); used.add(p.toLowerCase()); f.path = p; }
   const packs = [[]]; let size = 0;
   for (const f of list) { if (size + f.size > 1.5e9) { packs.push([]); size = 0; } packs.at(-1).push(f); size += f.size; }
-  $('all').disabled = true; $('all').textContent = 'Packing';
+  $('all').disabled = true; $('all').textContent = 'Packing\u2026';
   try { for (const [i, p] of packs.entries()) if (!await save(`cleaned-photos${packs.length > 1 ? '-' + (i + 1) : ''}.zip`, await Zip.pack(p))) break; }
   catch { say('Not enough memory to pack these together. Save them in smaller batches.'); }
-  $('all').textContent = 'Save all'; status();
+  $('all').textContent = 'Save All'; status();
 };
 
 /* ---- input ---- */
 const plain = l => [...l].map(file => ({ file, path: file.webkitRelativePath || file.name }));
 for (const id of ['files', 'dir', 'zip']) $(id).onchange = e => { add(plain(e.target.files)); e.target.value = ''; };
-$('pickFiles').onclick = $('more').onclick = () => $('files').click();
-$('pickDir').onclick = () => $('dir').click();
-$('pickZip').onclick = () => $('zip').click();
-$('clear').onclick = () => {
+const shut = id => { if ($(id).matches(':popover-open')) $(id).hidePopover(); };
+for (const [id, from] of [['files', ['pickFiles', 'addFiles']], ['dir', ['pickDir', 'addDir']], ['zip', ['pickZip', 'addZip']]])
+  for (const b of from) $(b).onclick = () => { shut('adds'); $(id).click(); };
+if (phone) $('more').onclick = () => $('files').click();
+/* Menus open under their button, inside the window. */
+for (const [id, by] of [['adds', 'more'], ['opts', 'set']]) $(id).addEventListener('beforetoggle', e => {
+  if (e.newState !== 'open') return;
+  const r = $(by).getBoundingClientRect(), w = Math.min(parseFloat(getComputedStyle($(id)).getPropertyValue('--w')), innerWidth - 24);
+  $(id).style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px'; $(id).style.top = r.bottom + 6 + 'px';
+});
+$('clear').onclick = () => { shut('opts'); $('sure').returnValue = 'no'; $('sure').showModal(); };
+$('sure').onclose = () => {
+  if ($('sure').returnValue !== 'yes') return;
   items.length = 0; queue = []; ignored = 0; current = null; $('list').textContent = '';
-  $('view').hidden = $('tools').hidden = $('batch').hidden = true; $('ask').hidden = false; $('map').style.display = '';
+  $('rings').textContent = ''; rings = []; $('pic').hidden = true; $('idle').hidden = false; $('now').textContent = $('res').textContent = '';
+  say(''); screen(); status();
 };
 async function readEntry(e, out) {
   if (e.isFile) out.push({ file: await new Promise((a, b) => e.file(a, b)), path: e.fullPath.replace(/^\//, '') });
   else { const r = e.createReader(); for (let l; (l = await new Promise((a, b) => r.readEntries(a, b))).length;) for (const c of l) await readEntry(c, out); }
 }
-addEventListener('dragover', e => { e.preventDefault(); $('stage').classList.add('over'); });
-addEventListener('dragleave', e => { if (!e.relatedTarget) $('stage').classList.remove('over'); });
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('over'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('over'); });
 addEventListener('drop', async e => {
-  e.preventDefault(); $('stage').classList.remove('over');
+  e.preventDefault(); document.body.classList.remove('over');
   const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean), files = plain(e.dataTransfer.files);
   if (!entries.length) return add(files);
   const out = []; for (const x of entries) await readEntry(x, out).catch(() => {}); add(out);
 });
+screen();
 }
 </script>
 </body>
