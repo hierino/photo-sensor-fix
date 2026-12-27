@@ -11,23 +11,29 @@ const J = typeof module !== 'undefined' && module.exports ? require('./jpeg.js')
 
 /*
  * The dust map: [x, y, strength] on a 1620 x 1080 landscape frame, scaled to each photo.
- * Strength is how much light the spot blocked (%) in the small-aperture reference photo.
+ * Strength is how much light the spot blocks (%) at a small aperture. Built from two sky photos and
+ * two f/22 shots of a white wall; wall-only spots had to show in both.
  * Got new dust? Add a line. Had the sensor cleaned? Delete the ones that went away.
  */
 const REF = 1620, ASPECT = 1.5;
 const DUST = [
-  [396, 306, 23], [199, 223, 18.5], [347, 179, 18.4], [745, 105, 12.2], [383, 104, 10.7], [69, 343, 9.3],
-  [1052, 271, 6.8], [584, 42, 6.6], [557, 0, 6.4], [926, 24, 6.3], [551, 92, 6.2], [748, 312, 6],
-  [642, 26, 5.8], [780, 223, 5.7], [656, 10, 5.5], [231, 250, 5.4], [445, 0, 5.1], [1054, 0, 4.9],
-  [1109, 51, 4.7], [787, 152, 4.7], [895, 188, 4.7], [789, 50, 4.5], [997, 103, 4.5], [1295, 14, 4.4],
-  [1042, 137, 4.4], [645, 159, 4.3], [1044, 44, 4.1], [939, 80, 4.1], [1370, 33, 4], [605, 122, 4],
-  [775, 271, 4], [370, 0, 3.9], [791, 238, 3.8], [1106, 224, 3.7], [360, 162, 3.6], [634, 34, 3.4],
-  [568, 140, 3.4], [951, 140, 3.4], [399, 292, 3.4], [1147, 175, 3.2], [1147, 42, 3.1], [424, 77, 3],
-  [1177, 205, 3], [1245, 52, 2.8], [1083, 175, 2.8], [720, 74, 2.6], [1270, 41, 2.5], [171, 197, 2.5],
-  [1010, 399, 2.5], [1134, 119, 2.4], [1042, 220, 2.4], [1619, 232, 2.4], [387, 112, 4], [1364, 20, 2.3],
-  [740, 21, 2.2], [933, 202, 2.2], [582, 297, 2.2], [484, 27, 2.1], [944, 394, 2.1], [1118, 0, 2],
-  [773, 30, 2], [728, 160, 2], [1117, 187, 2], [765, 202, 2], [1458, 107, 2], [594, 133, 1.9],
-  [598, 291, 1.8], [848, 55, 1.7], [718, 261, 1.7], [715, 301, 1.5], [638, 322, 1.5],
+  [576, 517, 24.7], [396, 306, 23], [1498, 1048, 20.7], [199, 223, 18.5], [347, 179, 18.4], [1612, 231, 12.4],
+  [745, 105, 12.2], [1601, 698, 11.2], [485, 1031, 10.8], [383, 104, 10.7], [69, 343, 9.3], [1117, 890, 8.7],
+  [141, 732, 8.3], [1304, 920, 8.2], [744, 948, 7.6], [1052, 271, 6.8], [1556, 1014, 6.7], [584, 42, 6.6],
+  [73, 960, 6.6], [116, 687, 6.5], [557, 0, 6.4], [926, 24, 6.3], [551, 92, 6.2], [748, 312, 6],
+  [124, 922, 5.9], [642, 26, 5.8], [780, 223, 5.7], [136, 1056, 5.7], [963, 564, 5.6], [656, 10, 5.5],
+  [1021, 1041, 5.5], [231, 250, 5.4], [1568, 248, 5.3], [80, 424, 5.2], [1507, 647, 5.2], [445, 0, 5.1],
+  [246, 604, 5.1], [1109, 51, 4.7], [787, 152, 4.7], [895, 188, 4.7], [138, 101, 4.7], [90, 1016, 4.7],
+  [345, 898, 4.6], [789, 50, 4.5], [997, 103, 4.5], [1295, 14, 4.4], [1042, 137, 4.4], [1362, 594, 4.4],
+  [645, 159, 4.3], [1044, 44, 4.1], [939, 80, 4.1], [1370, 33, 4], [605, 122, 4], [775, 271, 4],
+  [387, 112, 4], [791, 238, 3.8], [1106, 224, 3.7], [1212, 282, 3.7], [360, 162, 3.6], [1063, 36, 3.6],
+  [1497, 741, 3.6], [634, 34, 3.4], [568, 140, 3.4], [951, 140, 3.4], [399, 292, 3.4], [1405, 152, 3.4],
+  [1147, 175, 3.2], [1147, 42, 3.1], [424, 77, 3], [1177, 205, 3], [1245, 52, 2.8], [1083, 175, 2.8],
+  [1215, 387, 2.7], [720, 74, 2.6], [416, 88, 2.6], [1270, 41, 2.5], [171, 197, 2.5], [1010, 399, 2.5],
+  [1280, 356, 2.5], [587, 613, 2.5], [1134, 119, 2.4], [1042, 220, 2.4], [1364, 20, 2.3], [740, 21, 2.2],
+  [933, 202, 2.2], [582, 297, 2.2], [484, 27, 2.1], [944, 394, 2.1], [773, 30, 2], [728, 160, 2],
+  [1117, 187, 2], [765, 202, 2], [1458, 107, 2], [594, 133, 1.9], [598, 291, 1.8], [848, 55, 1.7],
+  [718, 261, 1.7], [715, 301, 1.5], [638, 322, 1.5], [849, 339, 1.5],
 ];
 
 const cfg = {
@@ -35,6 +41,7 @@ const cfg = {
   minContrast: 0.009,  // fainter than this is invisible, so left alone
   minLevels: 1.2,      // same, in 8-bit levels
   clear: 3.5,          // spot depth must exceed surrounding texture by this factor
+  maxMismatch: 5,      // if the best patch nearby still differs by this many levels, it's too busy to judge
   clearNoPeers: 6,     // ...or this, when no other spot in the photo can vouch for it
 };
 
@@ -295,19 +302,21 @@ function blend(plane, s, t, H, ring, u) {
 function apply(img, s, p, u) {
   const { B, W, mask } = p;
   // Colour normally comes from the source patch, like brightness. But beside a strong colour edge
-  // (a red tail fin against cloud) that can tint the repair, so there the pixel keeps its own
-  // colour, scaled by the same factor as its brightness, since dust dims all colours about alike.
-  const colourEdge = img.planes.slice(1).some(c => {
+  // (a red tail fin against cloud) that can tint the repair. Dust hardly shifts colour, so there
+  // each pixel's own colour tells which side of the edge it is on, and it is evened out with the
+  // surroundings on that side only.
+  const around = img.planes.map((c, i) => {
+    if (!i) return null;
     const R = region(c, s.x / c.sx, s.y / c.sy, B / Math.min(c.sx, c.sy) + 1);
-    return fitPlane(p.ring.map(([x, y]) => {
+    return p.ring.map(([x, y]) => {
       const px = Math.floor((s.x + x) / c.sx), py = Math.floor((s.y + y) / c.sy);
       return [px, py, R.d[Math.min(R.h - 1, Math.max(0, py - R.y0)) * R.w + Math.min(R.w - 1, Math.max(0, px - R.x0))]];
-    })).rms > 5;
+    });
   });
-  let luma = null;
+  const colourEdge = around.some(r => r && fitPlane(r).rms > 5);
   // Build every plane's change first, then commit.
-  const jobs = img.planes.map(plane => {
-    const { sx, sy } = plane, own = luma && colourEdge, f = own ? null : blend(plane, s, p, p.H, p.ring, u);
+  const jobs = img.planes.map((plane, pi) => {
+    const { sx, sy } = plane, own = pi > 0 && colourEdge, f = own ? null : blend(plane, s, p, p.H, p.ring, u);
     const x0 = Math.max(0, Math.floor((s.x - B) / sx)), y0 = Math.max(0, Math.floor((s.y - B) / sy));
     const x1 = Math.min(plane.w - 1, Math.ceil((s.x + B) / sx)), y1 = Math.min(plane.ht - 1, Math.ceil((s.y + B) / sy));
     const w = x1 - x0 + 1, h = y1 - y0 + 1, cur = plane.read(x0, y0, w, h), delta = new Float32Array(w * h);
@@ -321,16 +330,15 @@ function apply(img, s, p, u) {
       if (m > 0.004) {
         const old = cur[y * w + x];
         if (own) {
-          let was = 0, add = 0;
-          for (let j = 0; j < sy; j++) for (let i = 0; i < sx; i++) {
-            const X = (x0 + x) * sx + i - luma.x0, Yy = (y0 + y) * sy + j - luma.y0;
-            if (X >= 0 && Yy >= 0 && X < luma.w && Yy < luma.h) { was += luma.cur[Yy * luma.w + X]; add += luma.delta[Yy * luma.w + X]; }
+          let sum = 0, wt = 0;
+          for (const [rx, ry, c] of around[pi]) {
+            const d2 = ((rx - x0 - x) * sx) ** 2 + ((ry - y0 - y) * sy) ** 2 + u * u, k = Math.exp(-((c - old) ** 2) / 72) / d2;
+            sum += k * c; wt += k;
           }
-          delta[y * w + x] = (old - 128) * Math.max(-0.5, Math.min(1, add / Math.max(16, was)));
+          if (wt > 1e-9) delta[y * w + x] = m * (sum / wt - old);
         } else delta[y * w + x] = m * (Math.min(255, Math.max(0, f(x0 + x, y0 + y))) - old);
       }
     }
-    if (!luma) luma = { x0, y0, w, h, cur, delta };
     return [plane, x0, y0, w, h, delta];
   });
   let blocks = 0;
@@ -408,7 +416,7 @@ function clean(bytes, map = DUST) {
     const p = plan(img, s, found.u, pending);
     const reach = p && p.peak / Math.max(p.cost, 0.25);
     if (!p) s.why = 'no clean patch nearby';
-    else if (reach < s.need) s.why = 'hidden by texture';
+    else if (reach < s.need || p.cost > cfg.maxMismatch) s.why = 'hidden by texture';
     else if (p.spread > 0.2) s.why = 'not a compact spot';
     else if (apply(img, s, p, found.u)) { s.fixed = true; s.plan = p; fixed.push(s); pending.splice(pending.indexOf(s), 1); }
   }

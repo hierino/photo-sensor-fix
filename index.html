@@ -5,6 +5,11 @@
 <title>Sensor dust remover</title>
 <meta name="claude:search" content="A tool that removes sensor dust spots from a batch of JPEG photos. You drop in photos or a folder, it repairs only the known dust positions that are visible in each one, and you compare before and after and save the results. A sky-blue page built around a 3:2 camera frame showing a map of the dust. Also called a spot remover or batch healing brush.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-180.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Dust remover">
+<meta name="theme-color" content="#6db3fb">
 <style>
 :root{color-scheme:light dark;--sky:light-dark(#6db3fb,#0f2f5c);--ink:light-dark(#0b1f3a,#eef5ff);--panel:light-dark(#fff,#0a1f3f);--line:light-dark(#0b1f3a2e,#eef5ff33);--red:light-dark(#c81e14,#ff6a5c);--btn:light-dark(#0b1f3a,#eef5ff);--btnt:light-dark(#fff,#0b1f3a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -17,7 +22,7 @@ header p{margin:0 0 18px;max-width:62ch}
 #stage{position:relative;aspect-ratio:3/2;max-height:72vh;margin:auto;width:min(100%,108vh);border-radius:6px;overflow:hidden;background:linear-gradient(#2f7de0,#8ecbff 78%,#c9e7ff);color:#0b1f3a}
 #stage.over{outline:4px solid var(--red);outline-offset:4px}
 #map{position:absolute;inset:0;width:100%;height:100%}
-#ask{position:absolute;inset:auto 0 0;padding:0 16px clamp(18px,6%,48px);text-align:center}
+#ask{position:absolute;inset:auto 0 0;padding:clamp(20px,5%,56px) 16px clamp(18px,6%,48px);text-align:center;background:linear-gradient(#8ecbff00,#8ecbff 30%,#c9e7ff)}
 #ask strong{display:block;font-size:clamp(20px,3.4vw,30px);line-height:1.15}
 #ask p{margin:4px 0 14px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -61,8 +66,8 @@ li .name{overflow-wrap:anywhere}li .hit{color:var(--red);font-weight:600}
   <div id="stage">
     <svg id="map" viewBox="0 0 1620 1080" role="img" aria-label="Map of the known dust spots on the sensor"></svg>
     <div id="ask">
-      <strong>Drop photos or a folder here</strong>
-      <p>The specks above are your dust map</p>
+      <strong id="lead">Drop photos or a folder here</strong>
+      <p>The specks are your dust map</p>
       <div class="row"><button class="main" id="pickFiles">Choose photos</button><button id="pickDir">Choose folder</button></div>
     </div>
     <div id="view" hidden><div id="pic"><img id="before" alt="Original photo"><img id="after" alt="Cleaned photo"></div><span id="tag"></span></div>
@@ -102,12 +107,19 @@ const items = [];
 let current = null, urls = [], zoomed = false, ignored = 0;
 
 $('map').innerHTML = Dust.DUST.map(([x, y, s]) => `<circle cx="${x}" cy="${y}" r="${3 + Math.sqrt(s) * 1.6}" fill="#0b1f3a" opacity="${Math.min(.9, .35 + s / 25)}"/>`).join('');
-if (!('webkitdirectory' in $('dir')) || /iPhone|iPad|Android/.test(navigator.userAgent)) $('pickDir').hidden = true;
+const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // iPads say Macintosh
+if (!('webkitdirectory' in $('dir')) || phone) $('pickDir').hidden = true;
+// On a phone, save through the share sheet ("Save Images" puts them in Photos). Unchanged
+// photos are already in the library, so by default they are not saved again.
+const toPhotos = phone && !self.claude && !!navigator.canShare?.({ files: [new File(['x'], 'x.jpg', { type: 'image/jpeg' })] });
+if (phone) $('lead').textContent = 'Choose the photos to clean';
+if (toPhotos) $('only').checked = true;
+if (!self.claude && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---- workers, with a same-thread fallback for pages opened straight from disk ---- */
 const waiting = new Map(), idle = [];
 let queue = [], spawned = 0, inline = false, inlineBusy = false;
-const LIMIT = /Mobi|iPad|Android/.test(navigator.userAgent) ? 1 : Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) >> 1));
+const LIMIT = phone ? 1 : Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) >> 1));
 function spawn() {
   let w;
   try { w = new Worker('worker.js'); } catch { inline = true; return null; }
@@ -175,6 +187,7 @@ function status() {
   $('sum').textContent = (busy ? `Checking ${done.length + 1} of ${items.length}` : `${hit} of ${items.length} photo${items.length === 1 ? '' : 's'} cleaned`) + (ignored ? `. ${ignored} file${ignored > 1 ? 's' : ''} ignored, only JPEGs work` : '');
   $('prog').max = items.length || 1; $('prog').value = done.length; $('prog').hidden = !busy;
   $('all').disabled = busy || !pickable().length;
+  if (toPhotos) shareLabel();
 }
 
 /* ---- viewer ---- */
@@ -269,9 +282,26 @@ async function save(filename, data) {
   }
 }
 const base = p => p.split('/').pop();
-$('one').onclick = () => { say(''); save(base(current.path), current.out || current.file); };
+$('one').onclick = () => { say(''); if (toPhotos) share([current]); else save(base(current.path), current.out || current.file); };
+
+/* Phones: hand over up to 20 at a time, since each hand-over needs its own tap and memory. */
+const BATCH = 20, unsaved = () => pickable().filter(i => !i.saved);
+function shareLabel() {
+  const left = unsaved().length, n = Math.min(BATCH, left || pickable().length);
+  $('all').textContent = left > BATCH || (left && left < pickable().length) ? `Save next ${n} (${left} left)` : left ? 'Save all' : 'Save again';
+}
+async function share(list) {
+  const files = list.map(i => new File([i.out || i.file], base(i.path).replace(/\.jpeg$/i, '.jpg'), { type: 'image/jpeg', lastModified: i.file.lastModified }));
+  try { await navigator.share({ files }); list.forEach(i => i.saved = true); status(); }
+  catch (e) { if (e.name !== 'AbortError') say('The share sheet did not open. Try fewer photos at once.'); }
+}
 $('only').onchange = status;
 $('all').onclick = async () => {
+  if (toPhotos) {
+    say('');
+    if (!unsaved().length) pickable().forEach(i => i.saved = false);
+    return share(unsaved().slice(0, BATCH));
+  }
   const list = pickable().map(i => ({ path: i.path, blob: i.out || i.file, time: i.file.lastModified }));
   say('');
   if (list.length === 1) return save(base(list[0].path), list[0].blob);

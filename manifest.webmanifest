@@ -1,0 +1,12 @@
+{
+  "name": "Sensor dust remover",
+  "short_name": "Dust remover",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#6db3fb",
+  "theme_color": "#6db3fb",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

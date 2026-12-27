@@ -6,6 +6,8 @@ Removes the dust spots that sit in the same place on every photo from one camera
 
 **In a browser:** open `index.html` (double-click works, nothing to install), drop in photos or a folder, check the before/after, then **Save all**. Photos are processed on your own device.
 
+**On an iPhone:** open the hosted page (below) in Safari, tap Share, then **Add to Home Screen**. It then opens like an app and works offline. Tap **Choose photos**, then **Save all**, then **Save Images** in the share sheet to put the cleaned copies in Photos. Large batches are saved 20 at a time.
+
 **Whole folder from a terminal** (needs [Node.js](https://nodejs.org)):
 
 ```
@@ -13,6 +15,10 @@ node clean.js path/to/photos
 ```
 
 Cleaned copies go to `path/to/photos/cleaned`, or wherever `-o other-folder` says. Originals are never modified.
+
+## Hosting the page
+
+The page is plain files with no server side, so any static host works. With GitHub Pages: **Settings > Pages > Deploy from a branch**, pick the branch and `/ (root)`. Pages needs a public repository or a paid GitHub plan. Whoever has the address can open the tool, but photos stay on the device that opens it.
 
 ## What it does to a photo
 
@@ -27,7 +33,7 @@ Cleaned files can be up to about 20% smaller. That is tighter lossless packing, 
 
 - JPEG only. RAW (NEF, CR2, ...), HEIC and PNG are ignored.
 - Photos must be uncropped 3:2, or the map does not line up. Other shapes are passed through unchanged.
-- The map came from two photos with open sky, so it is most complete in the upper part of the frame.
+- Dust too faint to show on a white wall at f/22 is not in the map.
 
 ## When the dust changes
 
