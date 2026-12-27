@@ -16,14 +16,17 @@ function make(luma, extra = [], tail = []) {
   planes[0].applyDelta(0, 0, W, H, d);
   return J.encode(img);
 }
-/** Light let through at (x,y) at f/N: each speck's shadow is 83/N px wide and spreads the same loss thinner. */
+/** Light let through at (x,y) at f/N: a speck hides the part of the cone of light (radius 83/N px there) that it overlaps. */
 const dust = (N, stretch = 1) => {
   const R = 83 / N, map = Float32Array.from({ length: W * H }, () => 1);
+  const overlap = (d, r) => d >= R + r ? 0 : d <= Math.abs(R - r) ? Math.PI * Math.min(R, r) ** 2 :
+    r * r * Math.acos((d * d + r * r - R * R) / (2 * d * r)) + R * R * Math.acos((d * d + R * R - r * r) / (2 * d * R)) - Math.sqrt((-d + r + R) * (d + r - R) * (d - r + R) * (d + r + R)) / 2;
   for (const [mx, my, area] of Dust.DUST) {
-    const cx = Math.round(W / 2 + (mx - W / 2) * stretch), cy = Math.round(H / 2 + (my - H / 2) * stretch);
-    const r = Math.max(R, Math.sqrt(area / Math.PI)), loss = 0.9 * area / Math.PI / (r * r);
-    for (let y = Math.max(0, cy - 40); y < Math.min(H, cy + 40); y++) for (let x = Math.max(0, cx - 40); x < Math.min(W, cx + 40); x++)
-      map[y * W + x] *= (1 - loss / (1 + Math.exp((Math.hypot(x - cx, y - cy) - r) * 2.5))) ** (1 / 2.2);
+    const cx = (W - 1) / 2 + (mx - (W - 1) / 2) * stretch, cy = (H - 1) / 2 + (my - (H - 1) / 2) * stretch, r = Math.sqrt(area / Math.PI), q = R + r + 2;
+    for (let y = Math.max(0, Math.floor(cy - q)); y < Math.min(H, cy + q); y++) for (let x = Math.max(0, Math.floor(cx - q)); x < Math.min(W, cx + q); x++) {
+      let hid = 0; for (const a of [-0.6, 0, 0.6]) for (const b of [-0.6, 0, 0.6]) hid += overlap(Math.hypot(x + a - cx, y + b - cy), r) / 9;
+      map[y * W + x] *= (1 - 0.9 * hid / (Math.PI * R * R)) ** (1 / 2.2);
+    }
   }
   return (x, y) => map[y * W + x];
 };
@@ -35,16 +38,14 @@ test('re-encoding is lossless', () => {
   const a = make(sky), b = J.encode(J.decode(a));
   J.decode(a).planes.forEach((p, i) => assert.deepStrictEqual(p.coef, J.decode(b).planes[i].coef));
 });
-for (const [N, least] of [[32, 90], [22, 80], [16, 50], [11, 20], [8, 6]]) test('removes dust from sky at f/' + N, () => {
+const settled = (b, mx, my) => { const x = Math.round(mx), y = Math.round(my); let m = 0; for (let j = -2; j < 3; j++) for (let i = -2; i < 3; i++) m += b[(y + j) * W + x + i] / 25; return m - 120 - y / 12; };
+for (const [N, least] of [[32, 300], [22, 180], [16, 100], [11, 50], [8, 20]]) test('removes dust from sky at f/' + N, () => {
   const shade = dust(N), src = make((x, y) => sky(x, y) * shade(x, y)), res = Dust.clean(src), a = lum(src), b = lum(res.bytes);
   assert(res.spots.length >= least, `only ${res.spots.length} fixed`);
-  for (const [x, y] of Dust.DUST.slice(0, 5)) {
-    let m = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) m += b[(y + j) * W + x + i] / 9;
-    assert(Math.abs(m - 120 - y / 12) < 1.6, `residue ${m - 120 - y / 12} at ${x},${y}`);
-  }
+  for (const [x, y] of Dust.DUST.slice(0, 8)) assert(Math.abs(settled(b, x, y)) < 1, `residue ${settled(b, x, y)} at ${x},${y}`);
   // nothing beyond the 16 px blocks around each repair may move at all
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (a[y * W + x] !== b[y * W + x])
-    assert(res.spots.some(s => Math.hypot(s.x - x, s.y - y) < 1.4 * s.r + 28), `stray change at ${x},${y}`);
+    assert(res.spots.some(s => Math.hypot(s.x - x, s.y - y) < 1.45 * s.r + 24), `stray change at ${x},${y}`);
 });
 test('a lens that spreads the dust pattern outward is allowed for', () => {
   const shade = dust(16, 1.01), res = Dust.clean(make((x, y) => sky(x, y) * shade(x, y)));
@@ -59,6 +60,19 @@ test('the recorded f-number is read, and a wrong one does no harm', () => {
     const r = Dust.clean(make((x, y) => sky(x, y) * shade(x, y), [exif(n, d)]));
     assert.strictEqual(r.fnum, f); assert(r.spots.length >= 50, `only ${r.spots.length} fixed`);
   }
+});
+test('a speck beside a dark tree or just above the horizon goes, and the edge stays', () => {
+  const [[ax, ay], , , [bx, by]] = Dust.DUST, shade = dust(11);
+  const scene = (x, y) => (Math.abs(x - ax) < 60 && Math.abs(y - ay) < 60 && x > ax + 15) || (Math.abs(x - bx) < 60 && Math.abs(y - by) < 40 && y > by + 14) ? 30 : sky(x, y);
+  const src = make((x, y) => scene(x, y) * shade(x, y)), a = lum(src), b = lum(Dust.clean(src).bytes);
+  for (const [x, y] of [[ax, ay], [bx, by]]) { assert(settled(a, x, y) < -2); assert(Math.abs(settled(b, x, y)) < 1.2, `residue ${settled(b, x, y)} at ${x},${y}`); }
+  for (const [x, y] of [[ax + 30, ay], [bx, by + 28]]) assert(Math.abs(settled(b, x, y) - settled(a, x, y)) < 1);
+});
+test('dark blotches that are not where the dust is are left alone', () => {
+  const spots = Array.from({ length: 300 }, () => [rnd() * W, rnd() * H]).filter(([x, y]) => Dust.DUST.every(d => Math.hypot(d[0] - x, d[1] - y) > 14));
+  const map = Float32Array.from({ length: W * H }, () => 1);
+  for (const [cx, cy] of spots) for (let y = Math.max(0, cy - 9 | 0); y < Math.min(H, cy + 9); y++) for (let x = Math.max(0, cx - 9 | 0); x < Math.min(W, cx + 9); x++) if (Math.hypot(x - cx, y - cy) < 6) map[y * W + x] = 0.94;
+  const s = make((x, y) => sky(x, y) * map[y * W + x]); assert.strictEqual(Dust.clean(s).bytes, s);
 });
 test('clean sky is returned untouched', () => { const s = make(sky); assert.strictEqual(Dust.clean(s).bytes, s); });
 test('dust too faint to see at f/3.5 is left alone', () => { const shade = dust(3.5), s = make((x, y) => sky(x, y) * shade(x, y)); assert.strictEqual(Dust.clean(s).bytes, s); });
