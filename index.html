@@ -106,7 +106,7 @@ const $ = id => document.getElementById(id);
 const items = [];
 let current = null, urls = [], zoomed = false, ignored = 0;
 
-$('map').innerHTML = Dust.DUST.map(([x, y, s]) => `<circle cx="${x}" cy="${y}" r="${3 + Math.sqrt(s) * 1.6}" fill="#0b1f3a" opacity="${Math.min(.9, .35 + s / 25)}"/>`).join('');
+$('map').innerHTML = Dust.DUST.map(([x, y, s]) => `<circle cx="${x}" cy="${y}" r="${3 + Math.sqrt(s) * 1.7}" fill="#0b1f3a" opacity="${Math.min(.9, .35 + s / 25)}"/>`).join('');
 const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // iPads say Macintosh
 if (!('webkitdirectory' in $('dir')) || phone) $('pickDir').hidden = true;
 // On a phone, save through the share sheet ("Save Images" puts them in Photos). Unchanged

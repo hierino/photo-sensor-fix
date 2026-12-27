@@ -23,9 +23,10 @@ The page is plain files with no server side, so any static host works. With GitH
 ## What it does to a photo
 
 1. Looks only at the positions in the dust map (`DUST` at the top of `dust.js`), scaled to the photo and turned for portrait shots.
-2. Repairs a position only if there is a compact dark spot there that stands out from its surroundings and is about as strong as the photo's other dust suggests. Spots hidden by grass, trees or rock are left alone, and so are photos where no dust shows.
-3. Replaces the spot with matching pixels from right beside it, blended so gradients and edges carry on through.
-4. Writes the JPEG back without recompressing it. Blocks with no repair are identical to the original, as are EXIF, colour profile and embedded previews. A photo with nothing to repair is copied byte for byte.
+2. Works out how dust looks in this photo. The same speck is small and dark at f/22 but wide and faint at f/8, so all the specks are compared together to find the shadow size, and a slight stretch of the pattern that depends on the lens. The f-number stored in the photo is used as a hint, not relied on. If the pattern as a whole does not show, the photo is left alone.
+3. Repairs a position only if there is a dark spot there of about the size and darkness that speck should have, and it stands out from its surroundings. Spots hidden by grass, trees or rock are left alone.
+4. Replaces the spot with matching pixels from right beside it, blended so gradients and edges carry on through.
+5. Writes the JPEG back without recompressing it. Blocks with no repair are identical to the original, as are EXIF, colour profile and embedded previews. A photo with nothing to repair is copied byte for byte.
 
 Cleaned files can be up to about 20% smaller. That is tighter lossless packing, not lost quality.
 
@@ -37,6 +38,6 @@ Cleaned files can be up to about 20% smaller. That is tighter lossless packing, 
 
 ## When the dust changes
 
-Edit `DUST` in `dust.js`. Each entry is `[x, y, strength]`, in pixels on a 1620 x 1080 landscape frame. Strength is roughly how much darker (%) the spot is at a small aperture such as f/16. `cfg.minContrast` sets how faint a spot may be and still be repaired.
+Edit `DUST` in `dust.js`. Each entry is `[x, y, area]`, in pixels on a 1620 x 1080 landscape frame. Area is the size of the speck itself; most are 1 to 5, and the largest here are 21. `cfg.minContrast` sets how faint a spot may be and still be repaired.
 
 Run the checks with `node test.js`.

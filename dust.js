@@ -10,42 +10,87 @@
 const J = typeof module !== 'undefined' && module.exports ? require('./jpeg.js') : root.DustJpeg;
 
 /*
- * The dust map: [x, y, strength] on a 1620 x 1080 landscape frame, scaled to each photo.
- * Strength is how much light the spot blocks (%) at a small aperture. Built from two sky photos and
- * two f/22 shots of a white wall; wall-only spots had to show in both.
- * Got new dust? Add a line. Had the sensor cleaned? Delete the ones that went away.
+ * The dust map: [x, y, area] on a 1620 x 1080 landscape frame, scaled to each photo. Area is how
+ * much of the sensor the speck covers, in square px. Built from two sky photos and two f/22 shots
+ * of a white wall, fitted together so that one set of areas explains all four.
+ * Got new dust? Add a line (most specks are 1 to 5). Had the sensor cleaned? Delete the ones that went.
  */
 const REF = 1620, ASPECT = 1.5;
 const DUST = [
-  [576, 517, 24.7], [396, 306, 23], [1498, 1048, 20.7], [199, 223, 18.5], [347, 179, 18.4], [1612, 231, 12.4],
-  [745, 105, 12.2], [1601, 698, 11.2], [485, 1031, 10.8], [383, 104, 10.7], [69, 343, 9.3], [1117, 890, 8.7],
-  [141, 732, 8.3], [1304, 920, 8.2], [744, 948, 7.6], [1052, 271, 6.8], [1556, 1014, 6.7], [584, 42, 6.6],
-  [73, 960, 6.6], [116, 687, 6.5], [557, 0, 6.4], [926, 24, 6.3], [551, 92, 6.2], [748, 312, 6],
-  [124, 922, 5.9], [642, 26, 5.8], [780, 223, 5.7], [136, 1056, 5.7], [963, 564, 5.6], [656, 10, 5.5],
-  [1021, 1041, 5.5], [231, 250, 5.4], [1568, 248, 5.3], [80, 424, 5.2], [1507, 647, 5.2], [445, 0, 5.1],
-  [246, 604, 5.1], [1109, 51, 4.7], [787, 152, 4.7], [895, 188, 4.7], [138, 101, 4.7], [90, 1016, 4.7],
-  [345, 898, 4.6], [789, 50, 4.5], [997, 103, 4.5], [1295, 14, 4.4], [1042, 137, 4.4], [1362, 594, 4.4],
-  [645, 159, 4.3], [1044, 44, 4.1], [939, 80, 4.1], [1370, 33, 4], [605, 122, 4], [775, 271, 4],
-  [387, 112, 4], [791, 238, 3.8], [1106, 224, 3.7], [1212, 282, 3.7], [360, 162, 3.6], [1063, 36, 3.6],
-  [1497, 741, 3.6], [634, 34, 3.4], [568, 140, 3.4], [951, 140, 3.4], [399, 292, 3.4], [1405, 152, 3.4],
-  [1147, 175, 3.2], [1147, 42, 3.1], [424, 77, 3], [1177, 205, 3], [1245, 52, 2.8], [1083, 175, 2.8],
-  [1215, 387, 2.7], [720, 74, 2.6], [416, 88, 2.6], [1270, 41, 2.5], [171, 197, 2.5], [1010, 399, 2.5],
-  [1280, 356, 2.5], [587, 613, 2.5], [1134, 119, 2.4], [1042, 220, 2.4], [1364, 20, 2.3], [740, 21, 2.2],
-  [933, 202, 2.2], [582, 297, 2.2], [484, 27, 2.1], [944, 394, 2.1], [773, 30, 2], [728, 160, 2],
-  [1117, 187, 2], [765, 202, 2], [1458, 107, 2], [594, 133, 1.9], [598, 291, 1.8], [848, 55, 1.7],
-  [718, 261, 1.7], [715, 301, 1.5], [638, 322, 1.5], [849, 339, 1.5],
+  [396, 306, 21], [199, 223, 21], [347, 179, 21], [576, 517, 14.8], [1498, 1048, 12.4], [383, 104, 8.3],
+  [1117, 890, 8.3], [1612, 231, 7.4], [745, 105, 7.4], [485, 1031, 6.2], [69, 343, 6.2], [1021, 1041, 5.5],
+  [1601, 698, 5.2], [1304, 920, 5.2], [1556, 1014, 4.9], [141, 732, 4.6], [73, 960, 4.6], [748, 312, 4.6],
+  [231, 250, 4.6], [124, 922, 4.4], [136, 1056, 4.4], [1052, 271, 4.1], [116, 687, 4.1], [345, 898, 4.1],
+  [1362, 594, 4.1], [387, 112, 4.1], [926, 24, 3.7], [642, 26, 3.7], [584, 42, 3.5], [780, 223, 3.5],
+  [963, 564, 3.5], [1568, 248, 3.5], [80, 424, 3.5], [90, 1016, 3.5], [551, 92, 3.3], [656, 10, 3.3],
+  [1507, 647, 3.3], [246, 604, 3.3], [997, 103, 3.3], [1497, 741, 3.3], [744, 948, 3.1], [445, 0, 3.1],
+  [895, 188, 2.9], [1109, 51, 2.7], [787, 152, 2.7], [1295, 14, 2.7], [1106, 224, 2.7], [557, 0, 2.6],
+  [138, 101, 2.6], [789, 50, 2.6], [645, 159, 2.6], [1280, 356, 2.6], [939, 80, 2.4], [775, 271, 2.4],
+  [951, 140, 2.4], [1405, 152, 2.4], [1245, 52, 2.4], [1215, 387, 2.4], [1270, 41, 2.4], [1117, 187, 2.4],
+  [1212, 282, 2.3], [1042, 137, 2.2], [1370, 33, 2.2], [605, 122, 2.2], [171, 197, 2.2], [791, 238, 2],
+  [1147, 175, 2], [1177, 205, 2], [1083, 175, 2], [587, 613, 2], [1134, 119, 2], [634, 34, 1.9],
+  [848, 55, 1.9], [568, 140, 1.8], [399, 292, 1.8], [424, 77, 1.8], [416, 88, 1.8], [1010, 399, 1.8],
+  [933, 202, 1.8], [773, 30, 1.8], [1044, 44, 1.7], [1063, 36, 1.7], [1147, 42, 1.7], [1364, 20, 1.5],
+  [720, 74, 1.4], [1042, 220, 1.4], [740, 21, 1.4], [582, 297, 1.4], [484, 27, 1.4], [638, 322, 1.4],
+  [849, 339, 1.4], [360, 162, 1.3], [728, 160, 1.3], [765, 202, 1.3], [1458, 107, 1.3], [594, 133, 1.3],
+  [715, 301, 1.2], [944, 394, 1.1], [718, 261, 1.1], [598, 291, 1],
 ];
 
 const cfg = {
-  drift: 4,            // px (at 1620 wide) a spot may sit from its mapped position
+  drift: 4,            // px (at 1620 wide) to search around a mapped position at first
+  drift2: 2.5,         // the same, once the pattern is lined up with the photo
   minContrast: 0.009,  // fainter than this is invisible, so left alone
   minLevels: 1.2,      // same, in 8-bit levels
   clear: 3.5,          // spot depth must exceed surrounding texture by this factor
+  overNoise: 3,        // or, for a speck of just the expected darkness, stand out this much from equal-sized areas beside it
   maxMismatch: 5,      // if the best patch nearby still differs by this many levels, it's too busy to judge
-  clearNoPeers: 6,     // ...or this, when no other spot in the photo can vouch for it
+  evidence: 6,         // how sure (log-likelihood) that dust shows in the photo at all
 };
 
-const median = a => { const s = Float64Array.from(a).sort(); return s.length ? s[s.length >> 1] : 0; };
+let scratch = new Float64Array(256);
+/** The middle value (upper one of two), by quickselect on a reused buffer: this runs a great many times. */
+function median(a) {
+  const n = a.length, k = n >> 1;
+  if (!n) return 0;
+  if (scratch.length < n) scratch = new Float64Array(n * 2);
+  const s = scratch;
+  for (let i = 0; i < n; i++) s[i] = a[i];
+  for (let lo = 0, hi = n - 1; lo < hi;) {
+    const p = s[(lo + hi) >> 1];
+    let i = lo, j = hi;
+    while (i <= j) {
+      while (s[i] < p) i++;
+      while (s[j] > p) j--;
+      if (i <= j) { const t = s[i]; s[i++] = s[j]; s[j--] = t; }
+    }
+    if (k <= j) hi = j; else if (k >= i) lo = i; else break;
+  }
+  return s[k];
+}
+
+/** A view of a plane at 1/k size (k = 1, 2, 4 or 8), decoded only where it is looked at, and only once. */
+function reduced(plane, k) {
+  const n = 8 / k, w = Math.floor(plane.w / k), ht = Math.floor(plane.ht / k), W = Math.ceil(w / n), rows = new Map();
+  const block = (bx, by) => {
+    const id = by * W + bx; let t = rows.get(id);
+    if (!t) {
+      const bw = Math.min(8, plane.w - bx * 8), bh = Math.min(8, plane.ht - by * 8), d = plane.read(bx * 8, by * 8, bw, bh);
+      t = new Float32Array(n * n);
+      for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) t[Math.floor(y / k) * n + Math.floor(x / k)] += d[y * bw + x] / (k * k);
+      rows.set(id, t);
+    }
+    return t;
+  };
+  return { w, ht, read(x0, y0, rw, rh) {
+    const out = new Float32Array(rw * rh);
+    for (let by = Math.floor(y0 / n); by * n < y0 + rh; by++) for (let bx = Math.floor(x0 / n); bx * n < x0 + rw; bx++) {
+      const t = block(bx, by);
+      for (let y = Math.max(0, y0 - by * n); y < Math.min(n, y0 + rh - by * n); y++) for (let x = Math.max(0, x0 - bx * n); x < Math.min(n, x0 + rw - bx * n); x++)
+        out[(by * n + y - y0) * rw + bx * n + x - x0] = t[y * n + x];
+    }
+    return out;
+  } };
+}
 
 /** A plane region, edge-clamped window with optional light blur. */
 function region(plane, cx, cy, half) {
@@ -97,47 +142,98 @@ function fitPlane(pts) {
   return { at, rms: Math.sqrt(ss / n) };
 }
 
-const SIZES = [1.8, 2.8, 4.2, 6, 8.5];               // blob radii to try, px at 1620 wide
+/*
+ * What a speck looks like depends on the aperture. It sits just in front of the sensor, so its
+ * shadow is as wide as the cone of light is there: a radius of about 83/N px (at 1620 wide) for
+ * f/N. The light it blocks stays the same, spread thinner as the shadow grows. One number per
+ * photo, the shadow radius, therefore predicts how big AND how dark every speck is.
+ */
+const SHADOW = 83, RADII = [1.6, 2, 2.5, 3.1, 3.9, 4.9, 6.1, 7.6, 9.5, 12, 15, 19];
+const PROBES = [1.8, 3, 5, 8, 12.5];                       // disc sizes every speck is measured with
+const probeSize = R => Math.max(1.8, 0.75 * R);            // the disc that suits a shadow of radius R
 
-/** Find the best dark blob near a mapped position and describe it. `size` narrows the radii tried. */
-function measure(Y, spot, u, size) {
-  const R = blur(region(Y, spot.x, spot.y, 34 * u), 0.55 * u);
-  const val = (x, y) => { x -= R.x0; y -= R.y0; return x >= 0 && y >= 0 && x < R.w && y < R.h ? R.d[y * R.w + x] : -1e9; };
-  const X = Math.round(spot.x), Yc = Math.round(spot.y), step = Math.max(1, Math.round(u)), D = (size ? 0.75 : 1) * cfg.drift * u;
-  let best = null;
-  for (const r0 of SIZES) {
-    if (size && (r0 < 0.6 * size || r0 > 1.55 * size)) continue;
+/** Overlap of a speck of radius r with the light cone of radius R, as a share of the cone. */
+function cover(d, R, r) {
+  if (d >= R + r) return 0;
+  if (d <= Math.abs(R - r)) return Math.min(1, (r / R) ** 2);
+  const a = Math.acos((d * d + r * r - R * R) / (2 * d * r)), b = Math.acos((d * d + R * R - r * r) / (2 * d * R));
+  return (r * r * (a - Math.sin(2 * a) / 2) + R * R * (b - Math.sin(2 * b) / 2)) / (Math.PI * R * R);
+}
+/** Contrast (0..1) that a disc of radius r0 reads for a speck of this area (px²) at shadow radius R. */
+function predict(area, R, r0 = probeSize(R)) {
+  const r = Math.sqrt(area / Math.PI);
+  const level = d => {                                     // includes the softness of lens, JPEG and our own blur
+    let t = 2 * cover(d, R, r);
+    for (let a = 0; a < 6; a++) t += cover(Math.hypot(d + 1.3 * Math.cos(a * Math.PI / 3), 1.3 * Math.sin(a * Math.PI / 3)), R, r);
+    return (1 - 0.9 * t / 8) ** (1 / 2.2);
+  };
+  let core = 0;
+  for (let i = 0; i < 8; i++) core += level(r0 * Math.sqrt((i + 0.5) / 8)) / 8;
+  return 1 - core / level(1.7 * r0 + 3.75);
+}
+
+const surroundings = (Y, spot, u, r0, reach) => blur(region(Y, spot.x, spot.y, (3.9 * r0 + 12 + reach) * u), 0.55 * u);
+
+/** Look at one mapped position for a dark disc of each size in `sizes`; one result per size. */
+function probe(Y, spot, u, sizes, drift = cfg.drift, R = surroundings(Y, spot, u, Math.max(...sizes), drift)) {
+  const D = drift * u, step = Math.max(1, Math.round(u));
+  const val = (x, y) => { x -= R.x0; y -= R.y0; return x >= 0 && y >= 0 && x < R.w && y < R.h ? R.d[y * R.w + x] : -1; };
+  const X = Math.round(spot.x), Yc = Math.round(spot.y), n = Math.floor(D / step);
+  return sizes.map(r0 => {
     const r = r0 * u, core = offsets(0, r, 60), ring = offsets(1.7 * r + 2 * u, 1.7 * r + 5.5 * u, 90);
-    for (let dy = -Math.floor(D / step) * step; dy <= D; dy += step) for (let dx = -Math.floor(D / step) * step; dx <= D; dx += step) {
-      const cx = X + dx, cy = Yc + dy;
+    const look = (cx, cy) => {
+      let s = 0, k = 0; const around = [];
+      for (const [x, y] of core) { const v = val(cx + x, cy + y); if (v >= 0) { s += v; k++; } }
+      for (const [x, y] of ring) { const v = val(cx + x, cy + y); if (v >= 0) around.push(v); }
+      if (k < core.length * 0.4 || around.length < ring.length * 0.4) return null;
+      const bg = median(around);
+      return { bg, depth: bg - s / k };
+    };
+    let best = null;
+    for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
+      const cx = X + i * step, cy = Yc + j * step;
       if (cx < 0 || cy < 0 || cx >= Y.w || cy >= Y.ht) continue;
-      let s = 0, n = 0;
-      for (const [x, y] of core) { const v = val(cx + x, cy + y); if (v > -1e8) { s += v; n++; } }
-      const around = [];
-      for (const [x, y] of ring) { const v = val(cx + x, cy + y); if (v > -1e8) around.push(v); }
-      const bg = median(around), depth = bg - s / n;
-      const score = depth * r0 ** 0.8 * (1 - 0.03 * Math.hypot(dx, dy) / u);
-      if (!best || score > best.score) best = { score, x: cx, y: cy, r, bg, depth };
+      const l = look(cx, cy);
+      if (!l) continue;
+      const score = l.depth * r0 ** 0.8 * (1 - 0.03 * Math.hypot(i, j) * step / u);
+      if (!best || score > best.score) best = { ...l, score, x: cx, y: cy, r, contrast: l.depth / Math.max(16, l.bg) };
     }
-  }
+    if (best) {
+      // How dark do discs of this size look right next door, where there is no speck?
+      const v = [], far = 2.1 * r + 5 * u;
+      for (let a = 0; a < 16; a++) {
+        const l = look(Math.round(best.x + far * Math.cos(a * Math.PI / 8)), Math.round(best.y + far * Math.sin(a * Math.PI / 8)));
+        if (l) v.push(Math.abs(l.depth / Math.max(16, l.bg)));
+      }
+      v.sort((a, b) => a - b);
+      best.noise = v.length < 8 ? 1 : Math.max(0.0012, 1.48 * v[v.length >> 1]);
+      best.grain = v.length < 8 ? 1 : 3.14 * v[v.length >> 2];               // same, from the quieter neighbours only
+    }
+    return best;
+  });
+}
+
+/** Describe the speck at a mapped position, given the photo's shadow size. */
+function measure(Y, spot, u, size) {
+  const best = probe(Y, spot, u, [0.8, 1, 1.25].map(k => k * probeSize(size)), cfg.drift2).reduce((a, b) => !a || (b && b.score > a.score) ? b : a, null);
+  if (!best) return null;
+  const R = blur(region(Y, best.x, best.y, 32 * u), 0.55 * u);
+  const val = (x, y) => { x -= R.x0; y -= R.y0; return x >= 0 && y >= 0 && x < R.w && y < R.h ? R.d[y * R.w + x] : -1; };
   // Extent: where the angular-median profile has climbed back to the background.
-  const prof = [];
-  for (let q = 0; q <= 24; q++) {
-    const rad = q * u, vals = [];
+  const limit = Math.ceil(Math.max(14, 1.7 * size));
+  let q = 1;
+  for (; q < limit; q++) {
+    const vals = [];
     for (let a = 0; a < 24; a++) {
-      const v = val(Math.round(best.x + rad * Math.cos(a * Math.PI / 12)), Math.round(best.y + rad * Math.sin(a * Math.PI / 12)));
-      if (v > -1e8) vals.push(v);
+      const v = val(Math.round(best.x + q * u * Math.cos(a * Math.PI / 12)), Math.round(best.y + q * u * Math.sin(a * Math.PI / 12)));
+      if (v >= 0) vals.push(v);
     }
-    prof.push(best.bg - median(vals));
+    if (best.bg - median(vals) <= 0.15 * best.depth) break;
   }
-  let q = 1; while (q < 14 && prof[q] > 0.15 * best.depth) q++;
-  best.hole = Math.min(17 * u, Math.max(q + 2.5, 1.5 * best.r / u + 2.5) * u);
+  best.hole = Math.min(Math.max(17, 2 * size), Math.max(q + 2.5, 1.5 * best.r / u + 2.5)) * u;
   const pts = [];
-  for (const [x, y] of offsets(best.hole, best.hole + 4 * u, 160)) { const v = val(best.x + x, best.y + y); if (v > -1e8) pts.push([x, y, v]); }
-  best.texture = Math.max(0.25, fitPlane(pts).rms);        // how busy the surroundings are
-  best.contrast = best.depth / Math.max(16, best.bg);
-  best.strength = spot.strength;
-  best.mapX = spot.x; best.mapY = spot.y;
+  for (const [x, y] of offsets(best.hole, best.hole + 4 * u, 160)) { const v = val(best.x + x, best.y + y); if (v >= 0) pts.push([x, y, v]); }
+  best.texture = pts.length < 30 ? 255 : Math.max(0.25, fitPlane(pts).rms);   // how busy the surroundings are
   return best;
 }
 
@@ -352,77 +448,142 @@ const VIEWS = {
   270: (x, y) => [y, 1619 - x],
 };
 
-function inspect(img, view, map) {
-  const Y = img.planes[0], u = Math.max(img.width, img.height) / REF;
-  const spots = map.map(([x, y, strength]) => {
-    const [a, b] = VIEWS[view](x, y);
-    return { x: Math.min(img.width - 1, (a + 0.5) * u - 0.5), y: Math.min(img.height - 1, (b + 0.5) * u - 0.5), strength };
-  });
-  let all = spots.map(s => measure(Y, s, u));
-  // How strongly does dust show in this photo overall? (Depends on aperture.) Let the strongest
-  // spots that sit on plain surroundings vote, including those that turn out to be invisible.
-  const seen = s => s.depth >= cfg.clear * s.texture && s.contrast >= visible(s, u) && s.depth >= cfg.minLevels;
-  // Spots cut by the frame edge are left out: half their surroundings are missing.
-  const whole = s => Math.min(s.x, s.y, img.width - 1 - s.x, img.height - 1 - s.y) >= s.r;
-  const pick = () => all.filter(s => whole(s) && s.texture / Math.max(16, s.bg) < 0.012).sort((a, b) => b.strength - a.strength).slice(0, 11);
-  // The aperture blurs every speck in a photo alike, so the clearest ones reveal the size to
-  // look for. That stops nearby scenery from passing as an oversized spot.
-  const sizes = pick().filter(seen).slice(0, 7).map(s => s.r / u);
-  if (sizes.length >= 2) all = spots.map(s => measure(Y, s, u, median(sizes)));
-  const jury = pick();
-  const ratios = jury.map(s => seen(s) ? s.contrast * 100 / s.strength : 0);
-  const votes = ratios.filter(r => r > 0);
-  // null = too few plain areas to tell; 0 = plain areas are there and the dust is not showing
-  const gain = jury.length < 3 ? null : votes.length < 2 ? 0 : median(ratios) || 0.8 * median(votes);
-  return { all, gain, u, whole };
+/** The f-number the camera recorded, or null. */
+function aperture(img) {
+  for (const s of img.segments) {
+    if (!s || s[1] !== 0xE1 || s.length < 20 || s[4] !== 0x45 || s[5] !== 0x78) continue;
+    try {
+      const v = new DataView(s.buffer, s.byteOffset + 10, s.length - 10), le = v.getUint16(0) === 0x4949;
+      const find = (d, tag) => { for (let i = 0; i < v.getUint16(d, le); i++) if (v.getUint16(d + 2 + i * 12, le) === tag) return v.getUint32(d + 10 + i * 12, le); };
+      const at = find(find(v.getUint32(4, le), 0x8769), 0x829D), n = v.getUint32(at, le) / v.getUint32(at + 4, le);
+      if (n >= 1 && n <= 90) return n;
+    } catch { /* absent or damaged: work it out from the picture */ }
+  }
+  return null;
+}
+
+/** How much better a reading fits a speck of contrast p than no speck at all. */
+function support(o, p) {
+  if (!o) return 0;
+  // The search picks the darkest place in reach, so even with no speck it finds a little.
+  // The logarithm keeps one odd reading (scenery in the way) from outvoting the rest.
+  const n = o.noise, miss = (q, sd) => Math.log1p(((o.contrast - Math.hypot(q, 0.8 * n)) / sd) ** 2);
+  return (miss(0, Math.hypot(n, 0.003)) - miss(p, Math.hypot(n, 0.12 * p, 0.003))) / (1 + (20 * n) ** 2);
+}
+
+/**
+ * Find the shadow size (and picture contrast) that best explains all the specks at
+ * once, against the alternative that no dust shows. Specks lost in texture hardly count.
+ */
+function fit(Y, spots, u, fnum) {
+  const sample = spots.map(s => [s, probe(Y, s, u, PROBES)]);
+  let best = { score: -Infinity };
+  for (const size of RADII) {
+    const prior = fnum ? -Math.min(8, Math.log(size * fnum / SHADOW) ** 2 / 0.18) : 0;
+    const light = sample.map(([s]) => PROBES.map(r0 => predict(s.area, size, r0)));
+    for (const tone of [0.5, 0.62, 0.78, 1, 1.25, 1.55, 1.9]) {
+      let score = prior - Math.log(tone) ** 2 / 0.4, votes = 0;
+      sample.forEach(([, seen], k) => {
+        const gain = seen.reduce((sum, o, i) => sum + support(o, tone * light[k][i]), 0);
+        score += gain;
+        if (gain > 2) votes++;
+      });
+      if (score > best.score) best = { score, size, tone, votes };
+    }
+  }
+  return best;
+}
+/**
+ * The specks sit a little in front of the sensor, so light from a different lens or zoom, arriving
+ * at a different slant, shifts their shadows outward or inward: not at all in the centre, by up to
+ * several px in the corners. Find the stretch that lines the map up with this photo.
+ */
+function align(Y, place, u, f) {
+  const r0 = probeSize(f.size), far = place(1 + 8 * 0.002), light = far.map(s => predict(s.area, f.size));
+  const around = place(1).map((s, i) => surroundings(Y, s, u, r0, 1.5 + Math.hypot(s.x - far[i].x, s.y - far[i].y) / u));
+  let best = { score: -Infinity };
+  for (let k = -8; k <= 8; k++) {
+    const z = 1 + k * 0.002;
+    let score = -0.02 * k * k;
+    place(z).forEach((s, i) => { score += support(probe(Y, s, u, [r0], 1.5, around[i])[0], f.tone * light[i]); });
+    if (score > best.score) best = { score, z };
+  }
+  return best.z;
 }
 const visible = (s, u) => cfg.minContrast * Math.max(1, 3.2 * u / s.r);
 
 /** Decide which spots are really visible in this photo. */
 function detect(img, map) {
   const ratio = Math.max(img.width, img.height) / Math.min(img.width, img.height);
-  if (Math.abs(ratio - ASPECT) > 0.015) return { skipped: 'cropped (not 3:2), so dust positions don’t line up', spots: [] };
-  if (Math.max(img.width, img.height) < 1000) return { skipped: 'too small to check reliably', spots: [] };
-  const views = img.width >= img.height ? [0] : [90, 270];
+  if (Math.abs(ratio - ASPECT) > 0.015) return { skipped: 'cropped (not 3:2), so dust positions don’t line up', spots: [], all: [] };
+  if (Math.max(img.width, img.height) < 1000) return { skipped: 'too small to check reliably', spots: [], all: [] };
+  // Looking for dust needs no more detail than the map has, so big photos are judged at a reduced
+  // size (w, h, u and all positions below). Repairs are made at full size.
+  const full = Math.max(img.width, img.height) / REF, fnum = aperture(img);
+  let k = 1; while (k < 8 && full / k >= 2) k *= 2;
+  let Y = reduced(img.planes[0], k);
+  const u = full / k, w = img.width / k, h = img.height / k, up = v => (v + 0.5) * k - 0.5;
   let best = null;
-  for (const v of views) {
-    const { all, gain, u, whole } = inspect(img, v, map);
-    const spots = [];
-    for (const s of all) {
-      if (gain === 0) { s.why = 'dust not showing in this photo'; continue; }
-      if (s.contrast < visible(s, u) || s.depth < cfg.minLevels) { s.why = 'not visible'; continue; }
-      const rel = gain ? s.contrast * 100 / s.strength / gain : 1;
-      const clear = s.depth / s.texture;
-      if (s.contrast * 100 > 2 * s.strength || (gain ? rel < 0.3 || rel > 3.5 : clear < cfg.clearNoPeers)) { s.why = 'not dust-like'; continue; }
-      // Next to an edge, texture alone can't decide, but the right depth for this photo can.
-      const expected = gain && rel > 0.55 && rel < 1.8;
-      if (clear < cfg.clear && !expected) { s.why = 'hidden by texture'; continue; }
-      s.confident = clear >= cfg.clear && whole(s);
-      s.need = s.confident ? 3 : expected ? 3.8 : 4.5;     // how far the shadow must stand clear of the patch mismatch
-      spots.push(s);
-    }
-    const score = spots.filter(s => s.confident).reduce((a, s) => a + Math.min(s.strength, 8), 0);
-    if (!best || score > best.score) best = { spots, all, gain, u, score, view: v };
+  for (const v of img.width >= img.height ? [0] : [90, 270]) {
+    const place = z => map.map(([x, y, area]) => {
+      const [a, b] = VIEWS[v](x, y), at = (p, size) => Math.max(0, Math.min(size - 1, size / 2 + ((p + 0.5) * u - size / 2) * z - 0.5));
+      return { x: at(a, w), y: at(b, h), area };
+    });
+    const f = fit(Y, place(1), u, fnum);
+    if (!best || f.score > best.f.score) best = { f, place };
   }
-  if (views.length > 1 && best.spots.filter(s => s.confident).length < 2) best.spots = [];
-  return best;
+  let { f, place } = best, places = place(1);
+  const all = places.map(p => ({ mapX: up(p.x), mapY: up(p.y), area: p.area })), spots = [];
+  if (f.score < cfg.evidence || f.votes < 2) { all.forEach(s => { s.why = 'dust not showing in this photo'; }); return { spots, all, u: full, shadow: null, fnum }; }
+  f.stretch = align(Y, place, u, f);
+  places = place(f.stretch);
+  const judge = (s, i) => {
+    const m = measure(Y, places[i], u, f.size);
+    if (!m) { s.why = 'at the edge of the frame'; return; }
+    Object.assign(s, m);
+    if (s.contrast < visible(s, u) || s.depth < cfg.minLevels) { s.why = 'not visible'; return; }
+    const rel = s.contrast / Math.min(0.9, f.tone * predict(s.area, f.size)), clear = s.depth / s.texture;
+    if (rel < 0.35 || rel > 3) { s.why = 'not dust-like'; return; }
+    // Next to an edge, texture alone can't decide, but the right darkness for this photo can.
+    const expected = rel > 0.55 && rel < 1.8;
+    const whole = Math.min(s.x, s.y, w - 1 - s.x, h - 1 - s.y) >= s.r;
+    if (clear < cfg.clear && (!expected || s.contrast < cfg.overNoise * s.grain)) { s.why = 'hidden by texture'; return; }
+    s.confident = clear >= cfg.clear && whole;
+    s.need = s.confident ? 3 : expected ? 3.8 : 4.5;       // how far the shadow must stand clear of the patch mismatch
+    s.x = Math.round(up(s.x)); s.y = Math.round(up(s.y)); s.r *= k; s.hole *= k;
+    spots.push(s);
+  };
+  all.forEach(judge);
+  // Specks close together spoil each other's surroundings: once one is repaired, look again at the rest.
+  const again = fixed => {
+    spots.length = 0;
+    Y = reduced(img.planes[0], k);
+    all.forEach((s, i) => {
+      if (!s.fixed && fixed.some(o => Math.hypot(o.x - up(places[i].x), o.y - up(places[i].y)) < 2 * o.hole + 4 * full)) { delete s.why; judge(s, i); }
+    });
+    return spots;
+  };
+  return { spots, all, u: full, fnum, shadow: f, again };
 }
 
 /** bytes in -> { bytes, spots, skipped? }. With nothing to repair, returns the input itself. */
 function clean(bytes, map = DUST) {
   const img = J.decode(bytes), found = detect(img, map), fixed = [];
-  const queue = found.spots.sort((a, b) => b.depth * b.r - a.depth * a.r), pending = queue.slice();
-  for (const s of queue) {
-    const p = plan(img, s, found.u, pending);
-    const reach = p && p.peak / Math.max(p.cost, 0.25);
-    if (!p) s.why = 'no clean patch nearby';
-    else if (reach < s.need || p.cost > cfg.maxMismatch) s.why = 'hidden by texture';
-    else if (p.spread > 0.2) s.why = 'not a compact spot';
-    else if (apply(img, s, p, found.u)) { s.fixed = true; s.plan = p; fixed.push(s); pending.splice(pending.indexOf(s), 1); }
+  for (let pass = 0; pass < 2; pass++) {
+    const queue = (pass ? found.again(fixed) : found.spots).slice().sort((a, b) => b.depth * b.r - a.depth * a.r), pending = queue.slice();
+    for (const s of queue) {
+      const p = plan(img, s, found.u, pending);
+      const reach = p && p.peak / Math.max(p.cost, 0.25);
+      if (!p) s.why = 'no clean patch nearby';
+      else if (reach < s.need || p.cost > cfg.maxMismatch) s.why = 'hidden by texture';
+      else if (p.spread > 0.2) s.why = 'not a compact spot';
+      else if (apply(img, s, p, found.u)) { s.fixed = true; s.plan = p; fixed.push(s); pending.splice(pending.indexOf(s), 1); }
+    }
+    if (!fixed.length) break;
   }
   return {
     bytes: fixed.length ? J.encode(img) : bytes,
-    width: img.width, height: img.height, skipped: found.skipped, gain: found.gain, all: found.all,
+    width: img.width, height: img.height, skipped: found.skipped, shadow: found.shadow, fnum: found.fnum, all: found.all,
     spots: fixed.map(s => ({ x: s.x, y: s.y, r: s.hole })),
   };
 }
