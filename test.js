@@ -95,3 +95,19 @@ test('previews embedded after the image stay reachable', () => {
   assert.deepStrictEqual([...out.subarray(base + out.readUInt32BE(at + 24))], preview);
 });
 test('damaged files are refused, not half-saved', () => { const s = make(sky); assert.throws(() => Dust.clean(s.slice(0, s.length >> 1))); assert.throws(() => Dust.clean(Uint8Array.from([1, 2, 3]))); });
+(async () => {                                              // a zip as other programs write them: deflated, folders, clutter
+  const Zip = require('./zip.js'), zlib = require('zlib');
+  const photo = Buffer.from(make(sky)), read = async () => new Blob([photo]), when = +new Date(2024, 4, 6, 7, 8, 10);
+  const plain = Buffer.from(await (await Zip.pack([{ path: 'a/é.jpg', time: when, read }, { path: '__MACOSX/a/._é.jpg', time: when, read }, { path: '../../b.jpg', time: when, read }])).arrayBuffer());
+  const list = await Zip.list(new Blob([plain]));
+  assert.deepStrictEqual(list.map(e => [e.path, e.time, e.size]), [['a/é.jpg', when, photo.length], ['b.jpg', when, photo.length]]);
+  for (const e of list) assert.deepStrictEqual(Buffer.from(await Zip.open(e)), photo);
+  const body = zlib.deflateRawSync(photo), e = { ...list[0], method: 8, packed: body.length, at: 0 };
+  const deflated = b => ({ ...e, zip: new Blob([Buffer.alloc(30), b]) });
+  assert.deepStrictEqual(Buffer.from(await Zip.open(deflated(body))), photo);
+  body[body.length >> 1] ^= 255;
+  await assert.rejects(Zip.open(deflated(body)), /damaged/);
+  await assert.rejects(Zip.open({ ...e, locked: true }), /password/);
+  await assert.rejects(Zip.list(new Blob([plain.subarray(0, plain.length >> 1)])), /not a zip/);
+  console.log('ok  zips are read and written faithfully');
+})().catch(e => { console.error('FAILED  zips are read and written faithfully\n', e); process.exitCode = 1; });

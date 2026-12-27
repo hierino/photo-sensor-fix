@@ -4,7 +4,11 @@ Removes the dust spots that sit in the same place on every photo from one camera
 
 ## Use it
 
-**In a browser:** open `index.html` (double-click works, nothing to install), drop in photos or a folder, check the before/after, then **Save all**. Photos are processed on your own device.
+**In a browser:** open `index.html` (double-click works, nothing to install), drop in photos, a folder or a zip, check the before/after, then **Save all**. Photos are processed on your own device, and any number can be added at once.
+
+On a powerful PC, tick **Full speed** to work on one photo per processor core (up to 16) instead of 3. Allow about 350 MB of memory per 24-megapixel photo; if memory runs short it slows down by itself. This needs the hosted page or the artifact, since browsers allow a page opened straight from disk only one photo at a time.
+
+Zips are read a photo at a time, so large ones are fine. Password-protected zips are not supported. More than about 1.5 GB of results is saved as several zips.
 
 **On an iPhone:** open the hosted page (below) in Safari, tap Share, then **Add to Home Screen**. It then opens like an app and works offline. Tap **Choose photos**, then **Save all**, then **Save Images** in the share sheet to put the cleaned copies in Photos. Large batches are saved 20 at a time.
 
