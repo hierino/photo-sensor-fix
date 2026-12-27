@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sensor dust remover</title>
+<meta name="claude:search" content="A tool that removes sensor dust spots from a batch of JPEG photos. You drop in photos or a folder, it repairs only the known dust positions that are visible in each one, and you compare before and after and save the results. A sky-blue page built around a 3:2 camera frame showing a map of the dust. Also called a spot remover or batch healing brush.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light dark;--sky:light-dark(#6db3fb,#0f2f5c);--ink:light-dark(#0b1f3a,#eef5ff);--panel:light-dark(#fff,#0a1f3f);--line:light-dark(#0b1f3a2e,#eef5ff33);--red:light-dark(#c81e14,#ff6a5c);--btn:light-dark(#0b1f3a,#eef5ff);--btnt:light-dark(#fff,#0b1f3a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--sky);color:var(--ink);font:16px/1.5 "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1100px;margin:auto;padding:clamp(16px,3vw,32px) max(16px,3vw) 48px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
+header p{margin:0 0 18px;max-width:62ch}
+#stage{position:relative;aspect-ratio:3/2;max-height:72vh;margin:auto;width:min(100%,108vh);border-radius:6px;overflow:hidden;background:linear-gradient(#2f7de0,#8ecbff 78%,#c9e7ff);color:#0b1f3a}
+#stage.over{outline:4px solid var(--red);outline-offset:4px}
+#map{position:absolute;inset:0;width:100%;height:100%}
+#ask{position:absolute;inset:auto 0 0;padding:0 16px clamp(18px,6%,48px);text-align:center}
+#ask strong{display:block;font-size:clamp(20px,3.4vw,30px);line-height:1.15}
+#ask p{margin:4px 0 14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#ask .row{justify-content:center}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 18px;border-radius:6px;border:2px solid var(--btn);background:transparent;color:inherit;cursor:pointer}
+button.main{background:var(--btn);color:var(--btnt)}
+#ask button{border-color:#0b1f3a}#ask button.main{background:#0b1f3a;color:#fff}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{background:var(--btn);color:var(--btnt)}
+:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+#view{position:absolute;inset:0;background:#10151c;cursor:zoom-in;touch-action:manipulation}
+#view.zoom{cursor:zoom-out}
+#pic{position:absolute;inset:0;margin:auto;transform-origin:0 0}
+#pic img{position:absolute;inset:0;width:100%;height:100%;display:block}
+#pic i{position:absolute;border:2px solid #ff3b2f;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+#tag{position:absolute;left:12px;top:12px;background:#10151ccc;color:#fff;padding:3px 10px;border-radius:4px;font-weight:600;pointer-events:none}
+.bar{margin:14px 0;justify-content:space-between}
+#now{font-weight:600;overflow-wrap:anywhere}
+label{display:inline-flex;gap:8px;align-items:center;min-height:44px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--red)}
+section{background:var(--panel);border-radius:6px;padding:8px 18px 18px;margin-top:18px}
+#sum{margin:0;font-size:20px;font-weight:600}
+progress{width:100%;height:8px;accent-color:var(--red)}
+ul{list-style:none;margin:10px 0 0;padding:0;max-height:420px;overflow:auto;border-top:1px solid var(--line)}
+li{display:flex;border-bottom:1px solid var(--line)}
+li button{border:0;border-radius:0;font-weight:400;text-align:left;padding:10px 8px}
+li .pick{flex:1;display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px}
+li .pick[aria-current=true]{background:light-dark(#d8ebff,#1b3f73)}
+li .name{overflow-wrap:anywhere}li .hit{color:var(--red);font-weight:600}
+#msg{margin:10px 0 0;color:var(--red);font-weight:600}
+@media(prefers-reduced-motion:no-preference){#pic{transition:transform .2s}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Sensor dust remover</h1>
+    <p>Repairs the known dust spots, only where they show. The rest of each photo stays exactly as it was, and photos never leave this device.</p>
+  </header>
+
+  <div id="stage">
+    <svg id="map" viewBox="0 0 1620 1080" role="img" aria-label="Map of the known dust spots on the sensor"></svg>
+    <div id="ask">
+      <strong>Drop photos or a folder here</strong>
+      <p>The specks above are your dust map</p>
+      <div class="row"><button class="main" id="pickFiles">Choose photos</button><button id="pickDir">Choose folder</button></div>
+    </div>
+    <div id="view" hidden><div id="pic"><img id="before" alt="Original photo"><img id="after" alt="Cleaned photo"></div><span id="tag"></span></div>
+  </div>
+  <input type="file" id="files" accept="image/jpeg,.jpg,.jpeg" multiple hidden>
+  <input type="file" id="dir" webkitdirectory hidden>
+
+  <div class="row bar" id="tools" hidden>
+    <span id="now"></span>
+    <div class="row">
+      <label><input type="checkbox" id="marks" checked>Circle repairs</label>
+      <button id="orig" aria-pressed="false">Show original</button>
+      <button id="one">Save this photo</button>
+    </div>
+  </div>
+
+  <section id="batch" hidden>
+    <div class="row bar">
+      <p id="sum" aria-live="polite"></p>
+      <div class="row">
+        <button id="more">Add photos</button><button id="clear">Clear</button>
+        <button class="main" id="all">Save all</button>
+      </div>
+    </div>
+    <progress id="prog" max="1" value="0" aria-label="Photos processed"></progress>
+    <label><input type="checkbox" id="only">Save only photos that were changed</label>
+    <p id="msg" role="alert" hidden></p>
+    <ul id="list"></ul>
+  </section>
+</main>
+<script src="jpeg.js"></script>
+<script src="dust.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const items = [];
+let current = null, urls = [], zoomed = false, ignored = 0;
+
+$('map').innerHTML = Dust.DUST.map(([x, y, s]) => `<circle cx="${x}" cy="${y}" r="${3 + Math.sqrt(s) * 1.6}" fill="#0b1f3a" opacity="${Math.min(.9, .35 + s / 25)}"/>`).join('');
+if (!('webkitdirectory' in $('dir')) || /iPhone|iPad|Android/.test(navigator.userAgent)) $('pickDir').hidden = true;
+
+/* ---- workers, with a same-thread fallback for pages opened straight from disk ---- */
+const waiting = new Map(), idle = [];
+let queue = [], spawned = 0, inline = false, inlineBusy = false;
+const LIMIT = /Mobi|iPad|Android/.test(navigator.userAgent) ? 1 : Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) >> 1));
+function spawn() {
+  let w;
+  try { w = new Worker('worker.js'); } catch { inline = true; return null; }
+  spawned++;
+  w.onmessage = ({ data }) => { const it = waiting.get(data.id); waiting.delete(data.id); w.job = null; idle.push(w); if (it) finish(it, data); pump(); };
+  w.onerror = e => {                                        // could not load, or ran out of memory
+    e.preventDefault(); w.terminate(); spawned--;
+    if (!w.job) inline = true;
+    else { waiting.delete(w.job.id); if (w.job.retried) finish(w.job, { error: 'could not be processed' }); else { w.job.retried = inline = true; queue.unshift(w.job); } }
+    pump();
+  };
+  return w;
+}
+function pump() {
+  while (queue.length && !inline) {
+    const w = idle.pop() || (spawned < LIMIT ? spawn() : null);
+    if (!w) break;
+    const it = w.job = queue.shift(); waiting.set(it.id, it); w.postMessage({ id: it.id, file: it.file });
+  }
+  if (inline && queue.length && !inlineBusy) {
+    inlineBusy = true;
+    const it = queue.shift();
+    setTimeout(async () => {
+      let r;
+      try {
+        const src = new Uint8Array(await it.file.arrayBuffer()), c = Dust.clean(src);
+        r = { ...c, out: c.bytes === src ? null : c.bytes };
+      } catch (e) { r = { error: e.message }; }
+      inlineBusy = false; finish(it, r); pump();
+    }, 30);
+  }
+}
+let nextId = 1;
+function add(files) {
+  for (const { file, path } of files) {
+    if (!/\.jpe?g$/i.test(path) && file.type !== 'image/jpeg') { if (!path.split('/').pop().startsWith('.')) ignored++; continue; }
+    const it = { id: nextId++, file, path }; items.push(it); queue.push(it); row(it);
+  }
+  $('ask').hidden = items.length > 0; $('batch').hidden = !items.length && !ignored;
+  say(''); status(); pump();
+}
+function finish(it, r) {
+  if (!items.includes(it)) return;
+  Object.assign(it, { done: true, error: r.error, skipped: r.skipped, spots: r.spots || [], w: r.width, h: r.height });
+  if (r.out) it.out = new Blob([r.out], { type: 'image/jpeg' });
+  row(it); status();
+  if (!current && !it.error) show(it);
+}
+
+/* ---- list ---- */
+function row(it) {
+  if (!it.li) {
+    it.li = document.createElement('li');
+    it.li.innerHTML = '<button class="pick"><span class="name"></span><span class="res"></span></button>';
+    it.li.querySelector('.name').textContent = it.path;
+    it.li.firstChild.onclick = () => { if (it.done && !it.error) { show(it); $('stage').scrollIntoView({ block: 'nearest' }); } };
+    $('list').append(it.li);
+  }
+  const res = it.li.querySelector('.res'), n = it.spots?.length;
+  res.textContent = !it.done ? 'Waiting' : it.error ? 'Not cleaned: ' + it.error : it.skipped ? 'Unchanged: ' + it.skipped : n ? `${n} spot${n > 1 ? 's' : ''} removed` : 'No visible dust, unchanged';
+  res.className = 'res' + (n || it.error ? ' hit' : '');
+}
+function status() {
+  const done = items.filter(i => i.done), hit = done.filter(i => i.out).length, busy = done.length < items.length;
+  $('sum').textContent = (busy ? `Checking ${done.length + 1} of ${items.length}` : `${hit} of ${items.length} photo${items.length === 1 ? '' : 's'} cleaned`) + (ignored ? `. ${ignored} file${ignored > 1 ? 's' : ''} ignored, only JPEGs work` : '');
+  $('prog').max = items.length || 1; $('prog').value = done.length; $('prog').hidden = !busy;
+  $('all').disabled = busy || !pickable().length;
+}
+
+/* ---- viewer ---- */
+async function orientation(file) {
+  const v = new DataView(await file.slice(0, 131072).arrayBuffer());
+  try {
+    for (let p = 2; v.getUint8(p) === 0xFF && v.getUint8(p + 1) !== 0xDA; p += 2 + v.getUint16(p + 2)) {
+      if (v.getUint8(p + 1) !== 0xE1 || v.getUint32(p + 4) !== 0x45786966) continue;
+      const t = p + 10, le = v.getUint16(t) === 0x4949, d = t + v.getUint32(t + 4, le);
+      for (let i = 0; i < v.getUint16(d, le); i++) if (v.getUint16(d + 2 + i * 12, le) === 0x112) return v.getUint16(d + 10 + i * 12, le);
+    }
+  } catch {}
+  return 1;
+}
+async function show(it) {
+  current = it;
+  const o = await orientation(it.file);
+  if (current !== it) return;
+  urls.forEach(u => URL.revokeObjectURL(u));
+  urls = [URL.createObjectURL(it.file), URL.createObjectURL(it.out || it.file)];
+  $('before').src = urls[0]; $('after').src = urls[1];
+  const turn = { 3: (x, y) => [1 - x, 1 - y], 6: (x, y) => [1 - y, x], 8: (x, y) => [y, 1 - x] }[o] || ((x, y) => [x, y]);
+  it.aspect = o === 6 || o === 8 ? it.h / it.w : it.w / it.h;
+  $('pic').querySelectorAll('i').forEach(e => e.remove());
+  for (const s of it.spots) {
+    const [x, y] = turn((s.x + .5) / it.w, (s.y + .5) / it.h), e = document.createElement('i');
+    e.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${Math.max(1.1, 260 * s.r / (o === 6 || o === 8 ? it.h : it.w))}%;aspect-ratio:1`;
+    $('pic').append(e);
+  }
+  $('map').style.display = 'none'; $('view').hidden = $('tools').hidden = false;
+  $('now').textContent = it.path;
+  items.forEach(i => i.li.firstChild.setAttribute('aria-current', i === it));
+  original(false); zoom(null); marks();
+}
+function fit() {
+  if (!current) return;
+  const W = $('view').clientWidth, H = $('view').clientHeight, w = Math.min(W, H * current.aspect);
+  $('pic').style.width = w + 'px'; $('pic').style.height = w / current.aspect + 'px';
+}
+function zoom(at) {
+  zoomed = !!at; fit(); $('view').classList.toggle('zoom', zoomed);
+  if (!at) { $('pic').style.transform = 'none'; return; }
+  const k = 5, p = $('pic'), v = $('view');
+  p.style.transform = `translate(${v.clientWidth / 2 - p.offsetLeft - at[0] * k}px,${v.clientHeight / 2 - p.offsetTop - at[1] * k}px) scale(${k})`;
+}
+function original(on) {
+  $('after').style.visibility = on ? 'hidden' : 'visible';
+  $('orig').setAttribute('aria-pressed', on);
+  $('tag').textContent = on ? 'Original' : current.out ? 'Cleaned' : 'Unchanged';
+  $('orig').disabled = !current.out;
+}
+const marks = () => $('pic').querySelectorAll('i').forEach(e => { e.hidden = !$('marks').checked; e.style.borderWidth = zoomed ? '.5px' : '2px'; });
+$('view').onclick = e => { const r = $('pic').getBoundingClientRect(); zoom(zoomed ? null : [e.clientX - r.left, e.clientY - r.top]); marks(); };
+$('marks').onchange = marks;
+$('orig').onclick = () => original($('orig').getAttribute('aria-pressed') !== 'true');
+const sizer = new ResizeObserver(() => { if (current) { zoom(null); marks(); } }); sizer.observe($('stage'));
+
+/* ---- saving ---- */
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n; });
+async function zip(list) {                                 // stored, not recompressed
+  const parts = [], dir = []; let off = 0;
+  for (const { path, blob, time } of list) {
+    const b = new Uint8Array(await blob.arrayBuffer()), name = new TextEncoder().encode(path), d = new Date(time);
+    let c = -1; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8);
+    const h = new DataView(new ArrayBuffer(26));
+    h.setUint16(0, 20, true); h.setUint16(2, 0x800, true);
+    h.setUint16(6, d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1, true);
+    h.setUint16(8, Math.max(0, d.getFullYear() - 1980) << 9 | d.getMonth() + 1 << 5 | d.getDate(), true);
+    h.setUint32(10, ~c >>> 0, true); h.setUint32(14, b.length, true); h.setUint32(18, b.length, true); h.setUint16(22, name.length, true);
+    parts.push('PK\x03\x04', h.buffer, name, blob);
+    const t = new DataView(new ArrayBuffer(14)); t.setUint32(10, off, true);
+    dir.push('PK\x01\x02', new Uint8Array([20, 0]), h.buffer, t.buffer.slice(0, 14), name);
+    off += 30 + name.length + b.length;
+  }
+  const central = new Blob(dir), e = new DataView(new ArrayBuffer(18));
+  e.setUint16(4, list.length, true); e.setUint16(6, list.length, true); e.setUint32(8, central.size, true); e.setUint32(12, off, true);
+  return new Blob([...parts, central, 'PK\x05\x06', e.buffer], { type: 'application/zip' });
+}
+function pickable() { return items.filter(i => i.done && !i.error && (i.out || !$('only').checked)); }
+const say = t => { $('msg').textContent = t; $('msg').hidden = !t; };
+const saver = self.claude?.use ? claude.use('downloads') : null;
+async function save(filename, data) {
+  if (!saver) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000); return true;
+  }
+  const d = await saver;
+  if (!d) { say('Saving is not available in this view. Open the page in a browser while signed in.'); return false; }
+  try { await d.save({ filename, data }); return true; } catch (e) {
+    say(e.code === 'declined' ? '' : e.code === 'too_large' ? 'That is too much for one save here. Save photos one at a time, or add fewer.' : e.code === 'host_unavailable' ? 'This app cannot save files. Open the page in a browser instead.' : 'The save did not go through. Try again.');
+    return false;
+  }
+}
+const base = p => p.split('/').pop();
+$('one').onclick = () => { say(''); save(base(current.path), current.out || current.file); };
+$('only').onchange = status;
+$('all').onclick = async () => {
+  const list = pickable().map(i => ({ path: i.path, blob: i.out || i.file, time: i.file.lastModified }));
+  say('');
+  if (list.length === 1) return save(base(list[0].path), list[0].blob);
+  const used = new Set();
+  for (const f of list) { let p = f.path, n = 2; while (used.has(p.toLowerCase())) p = f.path.replace(/(\.\w+)?$/, ` (${n++})$1`); used.add(p.toLowerCase()); f.path = p; }
+  const packs = [[]]; let size = 0;
+  for (const f of list) { if (size + f.blob.size > 1.5e9) { packs.push([]); size = 0; } packs.at(-1).push(f); size += f.blob.size; }
+  $('all').disabled = true; $('all').textContent = 'Packing';
+  try { for (const [i, p] of packs.entries()) if (!await save(`cleaned-photos${packs.length > 1 ? '-' + (i + 1) : ''}.zip`, await zip(p))) break; }
+  catch { say('Not enough memory to pack these together. Save them in smaller batches.'); }
+  $('all').textContent = 'Save all'; status();
+};
+
+/* ---- input ---- */
+const plain = l => [...l].map(file => ({ file, path: file.webkitRelativePath || file.name }));
+for (const id of ['files', 'dir']) $(id).onchange = e => { add(plain(e.target.files)); e.target.value = ''; };
+$('pickFiles').onclick = $('more').onclick = () => $('files').click();
+$('pickDir').onclick = () => $('dir').click();
+$('clear').onclick = () => {
+  items.length = 0; queue = []; ignored = 0; current = null; $('list').textContent = '';
+  $('view').hidden = $('tools').hidden = $('batch').hidden = true; $('ask').hidden = false; $('map').style.display = '';
+};
+async function readEntry(e, out) {
+  if (e.isFile) out.push({ file: await new Promise((a, b) => e.file(a, b)), path: e.fullPath.replace(/^\//, '') });
+  else { const r = e.createReader(); for (let l; (l = await new Promise((a, b) => r.readEntries(a, b))).length;) for (const c of l) await readEntry(c, out); }
+}
+addEventListener('dragover', e => { e.preventDefault(); $('stage').classList.add('over'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('stage').classList.remove('over'); });
+addEventListener('drop', async e => {
+  e.preventDefault(); $('stage').classList.remove('over');
+  const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean), files = plain(e.dataTransfer.files);
+  if (!entries.length) return add(files);
+  const out = []; for (const x of entries) await readEntry(x, out).catch(() => {}); add(out);
+});
+}
+</script>
+</body>
+</html>
