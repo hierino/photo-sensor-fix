@@ -76,17 +76,17 @@ function offsets(lo, hi, max) {
   return o;
 }
 
-/** Least-squares a + b*x + c*y through pts [[x,y,value]...]. */
+/** Least-squares a + b*x + c*y through pts [[x,y,value,weight=1]...]. */
 function fitPlane(pts) {
   let n = 0, sx = 0, sy = 0, sv = 0;
-  for (const [x, y, v] of pts) { n++; sx += x; sy += y; sv += v; }
+  for (const [x, y, v, w = 1] of pts) { n += w; sx += w * x; sy += w * y; sv += w * v; }
   const mx = sx / n, my = sy / n, mv = sv / n;
   let xx = 1e-6, yy = 1e-6, xy = 0, xv = 0, yv = 0;
-  for (const [x, y, v] of pts) { const a = x - mx, b = y - my, c = v - mv; xx += a * a; yy += b * b; xy += a * b; xv += a * c; yv += b * c; }
+  for (const [x, y, v, w = 1] of pts) { const a = x - mx, b = y - my, c = v - mv; xx += w * a * a; yy += w * b * b; xy += w * a * b; xv += w * a * c; yv += w * b * c; }
   const det = xx * yy - xy * xy, b = (xv * yy - yv * xy) / det, c = (yv * xx - xv * xy) / det;
   const at = (x, y) => mv + b * (x - mx) + c * (y - my);
   let ss = 0;
-  for (const [x, y, v] of pts) ss += (v - at(x, y)) ** 2;
+  for (const [x, y, v, w = 1] of pts) ss += w * (v - at(x, y)) ** 2;
   return { at, rms: Math.sqrt(ss / n) };
 }
 
@@ -276,19 +276,38 @@ function blend(plane, s, t, H, ring, u) {
     const px = Math.floor((s.x + x) / sx), py = Math.floor((s.y + y) / sy);
     return [px, py, get(A, px, py) - get(A, px + ox, py + oy)];
   });
-  const f = fitPlane(pts), res = pts.map(([x, y, v]) => [x * sx, y * sy, v - f.at(x, y)]);
+  // Where an edge crosses the surroundings, a fraction of a pixel of misalignment looks like a
+  // big brightness or colour difference. Give those points no say, or they would tint the repair.
+  let f = fitPlane(pts);
+  for (let i = 0; i < 4; i++) {
+    const err = pts.map(([x, y, v]) => Math.abs(v - f.at(x, y))), scale = Math.max(0.5, 2 * median(err));
+    pts.forEach((p, j) => { p[3] = 1 / (1 + (err[j] / scale) ** 4); });
+    f = fitPlane(pts);
+  }
+  const res = pts.map(([x, y, v, w]) => [x * sx, y * sy, v - f.at(x, y), w]);
   return (px, py) => {
     let a = 0, w = 0;
-    for (const [x, y, r] of res) { const d2 = (x - px * sx) ** 2 + (y - py * sy) ** 2 + u * u, k = 1 / (d2 * d2); a += r * k; w += k; }
+    for (const [x, y, r, c] of res) { const d2 = (x - px * sx) ** 2 + (y - py * sy) ** 2 + u * u, k = c / (d2 * d2); a += r * k; w += k; }
     return get(raw, px + ox, py + oy) + f.at(px, py) + a / w;
   };
 }
 
 function apply(img, s, p, u) {
   const { B, W, mask } = p;
+  // Colour normally comes from the source patch, like brightness. But beside a strong colour edge
+  // (a red tail fin against cloud) that can tint the repair, so there the pixel keeps its own
+  // colour, scaled by the same factor as its brightness, since dust dims all colours about alike.
+  const colourEdge = img.planes.slice(1).some(c => {
+    const R = region(c, s.x / c.sx, s.y / c.sy, B / Math.min(c.sx, c.sy) + 1);
+    return fitPlane(p.ring.map(([x, y]) => {
+      const px = Math.floor((s.x + x) / c.sx), py = Math.floor((s.y + y) / c.sy);
+      return [px, py, R.d[Math.min(R.h - 1, Math.max(0, py - R.y0)) * R.w + Math.min(R.w - 1, Math.max(0, px - R.x0))]];
+    })).rms > 5;
+  });
+  let luma = null;
   // Build every plane's change first, then commit.
   const jobs = img.planes.map(plane => {
-    const f = blend(plane, s, p, p.H, p.ring, u), { sx, sy } = plane;
+    const { sx, sy } = plane, own = luma && colourEdge, f = own ? null : blend(plane, s, p, p.H, p.ring, u);
     const x0 = Math.max(0, Math.floor((s.x - B) / sx)), y0 = Math.max(0, Math.floor((s.y - B) / sy));
     const x1 = Math.min(plane.w - 1, Math.ceil((s.x + B) / sx)), y1 = Math.min(plane.ht - 1, Math.ceil((s.y + B) / sy));
     const w = x1 - x0 + 1, h = y1 - y0 + 1, cur = plane.read(x0, y0, w, h), delta = new Float32Array(w * h);
@@ -300,10 +319,18 @@ function apply(img, s, p, u) {
       }
       m /= sx * sy;
       if (m > 0.004) {
-        const old = cur[y * w + x], neu = Math.min(255, Math.max(0, f(x0 + x, y0 + y)));
-        delta[y * w + x] = m * (neu - old);
+        const old = cur[y * w + x];
+        if (own) {
+          let was = 0, add = 0;
+          for (let j = 0; j < sy; j++) for (let i = 0; i < sx; i++) {
+            const X = (x0 + x) * sx + i - luma.x0, Yy = (y0 + y) * sy + j - luma.y0;
+            if (X >= 0 && Yy >= 0 && X < luma.w && Yy < luma.h) { was += luma.cur[Yy * luma.w + X]; add += luma.delta[Yy * luma.w + X]; }
+          }
+          delta[y * w + x] = (old - 128) * Math.max(-0.5, Math.min(1, add / Math.max(16, was)));
+        } else delta[y * w + x] = m * (Math.min(255, Math.max(0, f(x0 + x, y0 + y))) - old);
       }
     }
+    if (!luma) luma = { x0, y0, w, h, cur, delta };
     return [plane, x0, y0, w, h, delta];
   });
   let blocks = 0;
