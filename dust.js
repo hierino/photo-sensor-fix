@@ -829,10 +829,12 @@ function clean(bytes, map = DUST) {
   // same height may match it closely. Only for something of just the right size and darkness.
   const patched = (s, others) => {
     const { size, tone } = known || shadow, r = 1.12 * size, near = others.map(o => ({ x: o.atX, y: o.atY, hole: (1.4 * size + 2) * u }));
-    const at = { x: Math.round(s.atX), y: Math.round(s.atY), r: r * u, hole: (1.4 * size + 2.5) * u };
-    const p = plan(img, at, u, near); if (!p || p.cost > 2 || p.spread > 0.15 || p.peak < 5 * Math.max(p.cost, 0.25)) return false;
+    const at = { x: Math.round(s.atX), y: Math.round(s.atY), r: r * u, hole: (size + Math.sqrt(s.area / Math.PI) + 2) * u };  // to just past the shadow's edge
+    const p = plan(img, at, u, near); if (!p || p.cost > 2 || p.spread > 0.15 || p.peak < 4 * Math.max(p.cost, 0.25)) return false;
     const level = region(img.planes[0], at.x, at.y, 1.5 * at.hole).d, peak = p.peak / Math.max(1, median(level)), rel = peak / ((1 - shade(s.area, size, 1)(0)) * tone);
     const wide = p.area / (Math.PI * r * r);
+    const exact = rel > 0.7 && rel < 1.4 && wide > 0.6 && wide < 1.5;
+    if (!exact && p.peak < 5 * p.cost) return false;
     if (peak < cfg.minContrast || p.peak < cfg.minLevels || rel < 0.6 || rel > 1.9 || wide < 0.5 || wide > 1.9 || !apply(img, at, p, u)) return false;
     Object.assign(s, { x: at.x, y: at.y, r: at.r, hole: at.hole, contrast: peak, plan: p });
     done(s, 'replaced'); return true;
