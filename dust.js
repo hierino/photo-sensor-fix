@@ -686,7 +686,7 @@ function openArea(A, s, u, R, slack) {
 }
 
 /** What lift() looks at: the area around s that a shadow of radius R calls for, slightly blurred. */
-function surrounds(Y, s, u, R) {
+function vicinity(Y, s, u, R) {
   const q = Math.ceil((2.2 * R + 4) * u);
   return { ...blur(region(Y, s.x, s.y, q + 4 * u), kernel(0.5 * u)), q };
 }
@@ -695,7 +695,7 @@ function surrounds(Y, s, u, R) {
  * The gentle repair, for faint shadows. Dust only dims what is under it, so work out how much light
  * was lost and put exactly that back: nothing is copied from elsewhere, and the picture's own
  * detail and grain stay. Returns null if no such shadow is there.
- * (x, y): expected middle; A: surrounds(); R: shadow radius in px at 1620; tone: how strongly shadows show here.
+ * (x, y): expected middle; A: vicinity(); R: shadow radius in px at 1620; tone: how strongly shadows show here.
  * known: R and tone were measured on this photo's clear specks, so only the finest adjustment is allowed.
  * beside: something solid is close by (a tree, the horizon), so go only by the open area the speck is in.
  */
@@ -1003,7 +1003,7 @@ function clean(bytes) {
   let known = null;                                        // this photo's shadow size and tone, once clear specks have shown it
   const gently = s => {
     const others = all.filter(o => !o.fixed && o !== s && o.expect > 0.004), at = { x: s.atX, y: s.atY, area: s.area };
-    const { size, tone } = known || shadow, A = surrounds(img.planes[0], at, u, size);
+    const { size, tone } = known || shadow, A = vicinity(img.planes[0], at, u, size);
     const attempt = beside => lift(img, at, A, u, size, tone, others, beside, !!known);
     const good = l => {
       if (!l || l.nothing) return false;
@@ -1028,7 +1028,7 @@ function clean(bytes) {
       for (let round = 0; round < 5; round++) {
         const others = all.filter(o => o.expect > 0.004), got = [];
         for (const s of seen.slice(0, 40)) {
-          const at = { x: s.atX, y: s.atY, area: s.area }, l = lift(img, at, surrounds(img.planes[0], at, u, size), u, size, tone, others.filter(o => o !== s));
+          const at = { x: s.atX, y: s.atY, area: s.area }, l = lift(img, at, vicinity(img.planes[0], at, u, size), u, size, tone, others.filter(o => o !== s));
           if (l && !l.nothing && l.amp > 10 * l.chance && Math.abs(Math.log(l.amp / l.expect)) < 0.92 && l.stray < 0.006) got.push(l);   // stray last: it takes the most work
           if (got.length === 12) break;
         }
