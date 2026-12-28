@@ -105,14 +105,18 @@ const cfg = {
   evidence: 6,         // how sure (log-likelihood) that dust shows in the photo at all
 };
 
-let scratch = new Float64Array(256);
-/** The middle value (upper one of two), by quickselect on a reused buffer: this runs a great many times. */
-function median(a) {
-  const n = a.length, k = n >> 1;
-  if (!n) return 0;
-  if (scratch.length < n) scratch = new Float64Array(n * 2);
-  const s = scratch;
-  for (let i = 0; i < n; i++) s[i] = a[i];
+/** What Math.hypot(a, b) returns, to the last digit, but several times quicker. */
+function hypot(a, b) {
+  a = Math.abs(a); b = Math.abs(b);
+  const m = a > b ? a : b;
+  if (m === 0) return 0;
+  a /= m; b /= m;
+  return Math.sqrt(a * a + b * b) * m;
+}
+
+/** The middle one (upper of two) of the first n values of s, by quickselect. Shuffles them. */
+function middle(s, n) {
+  const k = n >> 1;
   for (let lo = 0, hi = n - 1; lo < hi;) {
     const p = s[(lo + hi) >> 1];
     let i = lo, j = hi;
@@ -123,56 +127,127 @@ function median(a) {
     }
     if (k <= j) hi = j; else if (k >= i) lo = i; else break;
   }
-  return s[k];
+  return n ? s[k] : 0;
 }
+const median = a => middle(Float64Array.from(a), a.length);
 
-/** A view of a plane at 1/k size (k = 1, 2, 4 or 8), decoded only where it is looked at, and only once. */
-function reduced(plane, k) {
-  const n = 8 / k, w = Math.floor(plane.w / k), ht = Math.floor(plane.ht / k), W = Math.ceil(w / n), rows = new Map();
-  const block = (bx, by) => {
-    const id = by * W + bx; let t = rows.get(id);
-    if (!t) {
-      const bw = Math.min(8, plane.w - bx * 8), bh = Math.min(8, plane.ht - by * 8), d = plane.read(bx * 8, by * 8, bw, bh);
-      t = new Float32Array(n * n);
-      for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) t[Math.floor(y / k) * n + Math.floor(x / k)] += d[y * bw + x] / (k * k);
-      rows.set(id, t);
-    }
-    return t;
-  };
-  return { w, ht, read(x0, y0, rw, rh) {
-    const out = new Float32Array(rw * rh);
-    for (let by = Math.floor(y0 / n); by * n < y0 + rh; by++) for (let bx = Math.floor(x0 / n); bx * n < x0 + rw; bx++) {
-      const t = block(bx, by);
-      for (let y = Math.max(0, y0 - by * n); y < Math.min(n, y0 + rh - by * n); y++) for (let x = Math.max(0, x0 - bx * n); x < Math.min(n, x0 + rw - bx * n); x++)
-        out[(by * n + y - y0) * rw + bx * n + x - x0] = t[y * n + x];
-    }
-    return out;
-  } };
-}
-
-/** A plane region, edge-clamped window with optional light blur. */
+/** A plane region, clipped to the plane. */
 function region(plane, cx, cy, half) {
   const x0 = Math.max(0, Math.floor(cx - half)), y0 = Math.max(0, Math.floor(cy - half));
   const x1 = Math.min(plane.w, Math.ceil(cx + half) + 1), y1 = Math.min(plane.ht, Math.ceil(cy + half) + 1);
   const w = x1 - x0, h = y1 - y0;
   return { x0, y0, w, h, d: plane.read(x0, y0, w, h) };
 }
-function blur(r, sigma) {
+const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+/** The value of a region at (x, y), or at its nearest edge. */
+const nearest = (r, x, y) => r.d[clamp(y - r.y0, 0, r.h - 1) * r.w + clamp(x - r.x0, 0, r.w - 1)];
+
+/** Weights of a Gaussian blur: an odd number of them, the middle one for the pixel itself. */
+function kernel(sigma) {
   const n = Math.max(1, Math.ceil(sigma * 2.5)), k = [];
   let s = 0;
   for (let i = -n; i <= n; i++) { k.push(Math.exp(-i * i / (2 * sigma * sigma))); s += k[k.length - 1]; }
-  const K = Float32Array.from(k, v => v / s), { w, h } = r, mid = new Float32Array(w * h), out = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0, o = y * w; x < w; x++) {
-    let a = 0;
-    if (x >= n && x < w - n) for (let i = 0, j = o + x - n; i <= 2 * n; i++, j++) a += r.d[j] * K[i];
-    else for (let i = -n; i <= n; i++) a += r.d[o + Math.min(w - 1, Math.max(0, x + i))] * K[i + n];
-    mid[o + x] = a;
+  return Float32Array.from(k, v => v / s);
+}
+/** Blur a region, repeating its edge pixels outward. */
+function blur(r, K) {
+  const { w, h, d } = r, size = K.length, n = size >> 1, mid = new Float32Array(w * h), out = new Float32Array(w * h), line = new Float32Array(w + size + 2);
+  for (let y = 0, o = 0; y < h; y++, o += w) {
+    line.fill(d[o], 0, n); line.fill(d[o + w - 1], n + w);
+    for (let x = 0; x < w; x++) line[n + x] = d[o + x];
+    let x = 0;
+    for (; x + 3 < w; x += 4) {                            // four at a time
+      let a = 0, b = 0, c = 0, e = 0;
+      for (let i = 0, j = x; i < size; i++, j++) { const k = K[i]; a += line[j] * k; b += line[j + 1] * k; c += line[j + 2] * k; e += line[j + 3] * k; }
+      mid[o + x] = a; mid[o + x + 1] = b; mid[o + x + 2] = c; mid[o + x + 3] = e;
+    }
+    for (; x < w; x++) { let a = 0; for (let i = 0; i < size; i++) a += line[x + i] * K[i]; mid[o + x] = a; }
   }
-  for (let y = 0; y < h; y++) for (let i = -n; i <= n; i++) {
-    const src = Math.min(h - 1, Math.max(0, y + i)) * w, o = y * w, c = K[i + n];
-    for (let x = 0; x < w; x++) out[o + x] += mid[src + x] * c;
+  const row = y => clamp(y, 0, h - 1) * w;
+  for (let y = 0, o = 0; y < h; y++, o += w) {
+    for (let x = 0, p = row(y - n), c = K[0]; x < w; x++) out[o + x] = mid[p + x] * c;
+    for (let i = 1; i < size; i += 2) {                    // two rows at a time, each sum rounded as it would be if stored
+      const p = row(y + i - n), q = row(y + i + 1 - n), c = K[i], e = K[i + 1];
+      for (let x = 0; x < w; x++) out[o + x] = Math.fround(out[o + x] + mid[p + x] * c) + mid[q + x] * e;
+    }
   }
   return { ...r, d: out };
+}
+/** The one pixel (x, y) that blur() would give for the part [x0, x1) x [y0, y1) of a picture that is `stride` wide. */
+function blurAt(d, stride, x0, y0, x1, y1, K, x, y) {
+  const n = K.length >> 1;
+  let out = 0;
+  for (let i = -n; i <= n; i++) {
+    const o = clamp(y + i, y0, y1 - 1) * stride;
+    let a = 0;
+    for (let j = -n; j <= n; j++) a += d[o + clamp(x + j, x0, x1 - 1)] * K[j + n];
+    out = Math.fround(out + Math.fround(a) * K[i + n]);
+  }
+  return out;
+}
+
+/**
+ * A plane at 1/k size (k = 1, 2, 4 or 8), as it is and blurred. Both are worked out a tile at a
+ * time, only where they are looked at, and kept, since the places looked at overlap a lot.
+ */
+const TILE = 64;
+class View {
+  constructor(plane, k, sigma) {
+    this.plane = plane; this.k = k; this.K = kernel(sigma);
+    this.w = Math.floor(plane.w / k); this.ht = Math.floor(plane.ht / k);
+    this.raw = new Float32Array(this.w * this.ht); this.soft = new Float32Array(this.w * this.ht);
+    this.across = Math.ceil(this.w / TILE);
+    this.got = [0, 1].map(() => new Uint8Array(this.across * Math.ceil(this.ht / TILE)));   // which tiles are there: plain, blurred
+    this.discs = new Map();
+  }
+  /** The plane has changed: start again. */
+  refresh() { for (const g of this.got) g.fill(0); }
+  /** Have [x0, x1) x [y0, y1) ready, blurred or not. */
+  need(blurred, x0, y0, x1, y1) {
+    const got = this.got[blurred];
+    for (let ty = Math.floor(y0 / TILE); ty * TILE < y1; ty++) for (let tx = Math.floor(x0 / TILE); tx * TILE < x1; tx++) {
+      if (got[ty * this.across + tx]) continue;
+      got[ty * this.across + tx] = 1;
+      const x = tx * TILE, y = ty * TILE, w = Math.min(TILE, this.w - x), h = Math.min(TILE, this.ht - y);
+      if (blurred) this.soften(x, y, w, h); else this.shrink(x, y, w, h);
+    }
+  }
+  shrink(x0, y0, w, h) {
+    const { k, raw } = this, d = this.plane.read(x0 * k, y0 * k, w * k, h * k);
+    for (let y = 0; y < h; y++) raw.fill(0, (y0 + y) * this.w + x0, (y0 + y) * this.w + x0 + w);
+    for (let y = 0, i = 0; y < h * k; y++) for (let x = 0, o = (y0 + Math.floor(y / k)) * this.w + x0; x < w; x++, o++)
+      for (let j = 0; j < k; j++) raw[o] += d[i++] / (k * k);
+  }
+  soften(x0, y0, w, h) {
+    const n = this.K.length >> 1, X = Math.max(0, x0 - n), Y = Math.max(0, y0 - n), X1 = Math.min(this.w, x0 + w + n), Y1 = Math.min(this.ht, y0 + h + n);
+    this.need(0, X, Y, X1, Y1);
+    const r = { w: X1 - X, h: Y1 - Y, d: new Float32Array((X1 - X) * (Y1 - Y)) };
+    for (let y = 0; y < r.h; y++) r.d.set(this.raw.subarray((Y + y) * this.w + X, (Y + y) * this.w + X1), y * r.w);
+    const { d } = blur(r, this.K);
+    for (let y = 0; y < h; y++) { const o = (y0 - Y + y) * r.w + x0 - X; this.soft.set(d.subarray(o, o + w), (y0 + y) * this.w + x0); }
+  }
+  /** A window to look through: at(x, y) is the blurred value there, or -1 outside it. */
+  window(cx, cy, half) {
+    const { w, ht, K, raw, soft } = this, n = K.length >> 1;
+    const x0 = Math.max(0, Math.floor(cx - half)), y0 = Math.max(0, Math.floor(cy - half)), x1 = Math.min(w, Math.ceil(cx + half) + 1), y1 = Math.min(ht, Math.ceil(cy + half) + 1);
+    // What lies outside a window never counts, so within n of its edge the blur differs from the shared one.
+    const left = x0 && x0 + n, top = y0 && y0 + n, right = x1 < w ? x1 - n : w, bottom = y1 < ht ? y1 - n : ht;
+    this.need(0, x0, y0, x1, y1);
+    if (left < right && top < bottom) this.need(1, left, top, right, bottom);
+    return { left, top, right, bottom, at(x, y) {
+      if (x >= left && y >= top && x < right && y < bottom) return soft[y * w + x];
+      return x >= x0 && y >= y0 && x < x1 && y < y1 ? blurAt(raw, w, x0, y0, x1, y1, K, x, y) : -1;
+    } };
+  }
+  /** The places that make up a disc of radius r, and the ring around it, as steps from the middle. */
+  disc(r, u) {
+    let t = this.discs.get(r);
+    if (!t) {
+      const pack = o => ({ x: Int32Array.from(o, p => p[0]), y: Int32Array.from(o, p => p[1]), at: Int32Array.from(o, p => p[1] * this.w + p[0]), n: o.length });
+      this.discs.set(r, t = { core: pack(offsets(0, r, 60)), ring: pack(offsets(1.7 * r + 2 * u, 1.7 * r + 5.5 * u, 90)), reach: Math.ceil(1.7 * r + 5.5 * u) });
+    }
+    return t;
+  }
 }
 
 /** About `max` evenly spread integer offsets with lo <= radius <= hi. */
@@ -180,24 +255,23 @@ function offsets(lo, hi, max) {
   const step = Math.max(1, Math.floor(Math.sqrt(Math.PI * (hi * hi - lo * lo) / max)));
   const o = [], R = Math.ceil(hi / step) * step;
   for (let y = -R; y <= R; y += step) for (let x = -R; x <= R; x += step) {
-    const r = Math.hypot(x, y);
+    const r = hypot(x, y);
     if (r >= lo && r <= hi) o.push([x, y]);
   }
   return o;
 }
 
-/** Least-squares a + b*x + c*y through pts [[x,y,value,weight=1]...]. */
-function fitPlane(pts) {
+/** Least-squares a + b*x + c*y through the values v at (x, y), with weights w if given. */
+function fitPlane(x, y, v, w) {
+  const count = v.length;
   let n = 0, sx = 0, sy = 0, sv = 0;
-  for (const [x, y, v, w = 1] of pts) { n += w; sx += w * x; sy += w * y; sv += w * v; }
+  for (let i = 0; i < count; i++) { const k = w ? w[i] : 1; n += k; sx += k * x[i]; sy += k * y[i]; sv += k * v[i]; }
   const mx = sx / n, my = sy / n, mv = sv / n;
   let xx = 1e-6, yy = 1e-6, xy = 0, xv = 0, yv = 0;
-  for (const [x, y, v, w = 1] of pts) { const a = x - mx, b = y - my, c = v - mv; xx += w * a * a; yy += w * b * b; xy += w * a * b; xv += w * a * c; yv += w * b * c; }
+  for (let i = 0; i < count; i++) { const k = w ? w[i] : 1, a = x[i] - mx, b = y[i] - my, c = v[i] - mv; xx += k * a * a; yy += k * b * b; xy += k * a * b; xv += k * a * c; yv += k * b * c; }
   const det = xx * yy - xy * xy, b = (xv * yy - yv * xy) / det, c = (yv * xx - xv * xy) / det;
   const at = (x, y) => mv + b * (x - mx) + c * (y - my);
-  let ss = 0;
-  for (const [x, y, v, w = 1] of pts) ss += w * (v - at(x, y)) ** 2;
-  return { at, rms: Math.sqrt(ss / n) };
+  return { at, rms() { let ss = 0; for (let i = 0; i < count; i++) { const e = v[i] - at(x[i], y[i]); ss += (w ? w[i] : 1) * (e * e); } return Math.sqrt(ss / n); } };
 }
 
 /*
@@ -222,7 +296,7 @@ function shade(area, R, soft = 1.3) {                      // soft: blur of lens
   const r = Math.sqrt(area / Math.PI);
   return d => {
     let t = 2 * cover(d, R, r);
-    for (let a = 0; a < 6; a++) t += cover(Math.hypot(d + soft * Math.cos(a * Math.PI / 3), soft * Math.sin(a * Math.PI / 3)), R, r);
+    for (let a = 0; a < 6; a++) t += cover(hypot(d + soft * Math.cos(a * Math.PI / 3), soft * Math.sin(a * Math.PI / 3)), R, r);
     return (1 - 0.9 * t / 8) ** (1 / 2.2);
   };
 }
@@ -234,21 +308,26 @@ function predict(area, R, r0 = probeSize(R)) {
   return 1 - core / level(1.7 * r0 + 3.75);
 }
 
-const surroundings = (Y, spot, u, r0, reach) => blur(region(Y, spot.x, spot.y, (3.9 * r0 + 12 + reach) * u), 0.55 * u);
+const surroundings = (Y, spot, u, r0, reach) => Y.window(spot.x, spot.y, (3.9 * r0 + 12 + reach) * u);
 
 /** Look at one mapped position for a dark disc of each size in `sizes`; one result per size. */
-function probe(Y, spot, u, sizes, drift = cfg.drift, R = surroundings(Y, spot, u, Math.max(...sizes), drift)) {
-  const D = drift * u, step = Math.max(1, Math.round(u));
-  const val = (x, y) => { x -= R.x0; y -= R.y0; return x >= 0 && y >= 0 && x < R.w && y < R.h ? R.d[y * R.w + x] : -1; };
-  const X = Math.round(spot.x), Yc = Math.round(spot.y), n = Math.floor(D / step);
+function probe(Y, spot, u, sizes, drift = cfg.drift, seen = surroundings(Y, spot, u, Math.max(...sizes), drift)) {
+  const step = Math.max(1, Math.round(u)), X = Math.round(spot.x), Yc = Math.round(spot.y), n = Math.floor(drift * u / step);
   return sizes.map(r0 => {
-    const r = r0 * u, core = offsets(0, r, 60), ring = offsets(1.7 * r + 2 * u, 1.7 * r + 5.5 * u, 90);
+    const r = r0 * u, { core, ring, reach } = Y.disc(r, u), around = new Float64Array(ring.n), weight = r0 ** 0.8;
+    /** Background, and how much darker the disc is, with its middle at (cx, cy). Negative values are outside the window. */
     const look = (cx, cy) => {
-      let s = 0, k = 0; const around = [];
-      for (const [x, y] of core) { const v = val(cx + x, cy + y); if (v >= 0) { s += v; k++; } }
-      for (const [x, y] of ring) { const v = val(cx + x, cy + y); if (v >= 0) around.push(v); }
-      if (k < core.length * 0.4 || around.length < ring.length * 0.4) return null;
-      const bg = median(around);
+      let s = 0, k = 0, m = 0;
+      if (cx - reach >= seen.left && cy - reach >= seen.top && cx + reach < seen.right && cy + reach < seen.bottom) {
+        const { soft } = Y, o = cy * Y.w + cx;
+        for (let i = 0; i < core.n; i++) { const v = soft[o + core.at[i]]; if (v >= 0) { s += v; k++; } }
+        for (let i = 0; i < ring.n; i++) { const v = soft[o + ring.at[i]]; if (v >= 0) around[m++] = v; }
+      } else {
+        for (let i = 0; i < core.n; i++) { const v = seen.at(cx + core.x[i], cy + core.y[i]); if (v >= 0) { s += v; k++; } }
+        for (let i = 0; i < ring.n; i++) { const v = seen.at(cx + ring.x[i], cy + ring.y[i]); if (v >= 0) around[m++] = v; }
+      }
+      if (k < core.n * 0.4 || m < ring.n * 0.4) return null;
+      const bg = middle(around, m);
       return { bg, depth: bg - s / k };
     };
     let best = null;
@@ -257,8 +336,8 @@ function probe(Y, spot, u, sizes, drift = cfg.drift, R = surroundings(Y, spot, u
       if (cx < 0 || cy < 0 || cx >= Y.w || cy >= Y.ht) continue;
       const l = look(cx, cy);
       if (!l) continue;
-      const score = l.depth * r0 ** 0.8 * (1 - 0.03 * Math.hypot(i, j) * step / u);
-      if (!best || score > best.score) best = { ...l, score, x: cx, y: cy, r, contrast: l.depth / Math.max(16, l.bg) };
+      const score = l.depth * weight * (1 - 0.03 * hypot(i, j) * step / u);
+      if (!best || score > best.score) best = { bg: l.bg, depth: l.depth, score, x: cx, y: cy, r, contrast: l.depth / Math.max(16, l.bg) };
     }
     if (best) {
       // How dark do discs of this size look right next door, where there is no speck?
@@ -279,23 +358,22 @@ function probe(Y, spot, u, sizes, drift = cfg.drift, R = surroundings(Y, spot, u
 function measure(Y, spot, u, size) {
   const best = probe(Y, spot, u, [0.8, 1, 1.25].map(k => k * probeSize(size)), cfg.drift2).reduce((a, b) => !a || (b && b.score > a.score) ? b : a, null);
   if (!best) return null;
-  const R = blur(region(Y, best.x, best.y, 32 * u), 0.55 * u);
-  const val = (x, y) => { x -= R.x0; y -= R.y0; return x >= 0 && y >= 0 && x < R.w && y < R.h ? R.d[y * R.w + x] : -1; };
+  const seen = Y.window(best.x, best.y, 32 * u);
   // Extent: where the angular-median profile has climbed back to the background.
-  const limit = Math.ceil(Math.max(14, 1.7 * size));
+  const limit = Math.ceil(Math.max(14, 1.7 * size)), vals = new Float64Array(24);
   let q = 1;
   for (; q < limit; q++) {
-    const vals = [];
+    let n = 0;
     for (let a = 0; a < 24; a++) {
-      const v = val(Math.round(best.x + q * u * Math.cos(a * Math.PI / 12)), Math.round(best.y + q * u * Math.sin(a * Math.PI / 12)));
-      if (v >= 0) vals.push(v);
+      const v = seen.at(Math.round(best.x + q * u * Math.cos(a * Math.PI / 12)), Math.round(best.y + q * u * Math.sin(a * Math.PI / 12)));
+      if (v >= 0) vals[n++] = v;
     }
-    if (best.bg - median(vals) <= 0.15 * best.depth) break;
+    if (best.bg - middle(vals, n) <= 0.15 * best.depth) break;
   }
   best.hole = Math.min(Math.max(17, 2 * size), Math.max(q + 2.5, 1.5 * best.r / u + 2.5)) * u;
-  const pts = [];
-  for (const [x, y] of offsets(best.hole, best.hole + 4 * u, 160)) { const v = val(best.x + x, best.y + y); if (v >= 0) pts.push([x, y, v]); }
-  best.texture = pts.length < 30 ? 255 : Math.max(0.25, fitPlane(pts).rms);   // how busy the surroundings are
+  const xs = [], ys = [], vs = [];
+  for (const [x, y] of offsets(best.hole, best.hole + 4 * u, 160)) { const v = seen.at(best.x + x, best.y + y); if (v >= 0) { xs.push(x); ys.push(y); vs.push(v); } }
+  best.texture = vs.length < 30 ? 255 : Math.max(0.25, fitPlane(xs, ys, vs).rms());   // how busy the surroundings are
   return best;
 }
 
@@ -305,63 +383,61 @@ function measure(Y, spot, u, size) {
  * which pixels the dust darkened.
  */
 function plan(img, s, u, avoid) {
-  const [Y, C] = [img.planes[0], img.planes[1] || img.planes[0]];
+  const Y = img.planes[0], C = img.planes[1] || Y;
   const H = Math.round(s.hole), ringW = Math.max(3 * u, 0.3 * H), reach = Math.round(2 * H + 24 * u);
-  const A = blur(region(Y, s.x, s.y, reach + H + ringW + 4), 0.55 * u);
-  const at = (x, y) => A.d[(y - A.y0) * A.w + x - A.x0];
   const inside = (x, y) => x >= 0 && y >= 0 && x < Y.w && y < Y.ht;
-  const others = avoid.filter(o => o !== s && Math.hypot(o.x - s.x, o.y - s.y) < reach + 2 * H + 20 * u);
-  const clean = (x, y) => !others.some(o => Math.hypot(o.x - x, o.y - y) < o.hole - 1.5 * u);
-
+  const others = avoid.filter(o => o !== s && hypot(o.x - s.x, o.y - s.y) < reach + 2 * H + 20 * u);
+  const clean = (x, y) => !others.some(o => hypot(o.x - x, o.y - y) < o.hole - 1.5 * u);
   const ring = offsets(H, H + ringW, 170).filter(([x, y]) => inside(s.x + x, s.y + y) && clean(s.x + x, s.y + y));
-  const core = offsets(0, H, 90).filter(([x, y]) => inside(s.x + x, s.y + y));
-  if (ring.length < 40) return null;
   const n = ring.length;
-  let mx = 0, my = 0; for (const [x, y] of ring) { mx += x / n; my += y / n; }
-  let xx = 0, yy = 0, xy = 0; for (const [x, y] of ring) { xx += (x - mx) ** 2; yy += (y - my) ** 2; xy += (x - mx) * (y - my); }
-  const det = xx * yy - xy * xy;
+  if (n < 40) return null;
+  const core = offsets(0, H, 90).filter(([x, y]) => inside(s.x + x, s.y + y));
+
+  const A = blur(region(Y, s.x, s.y, reach + H + ringW + 4), kernel(0.55 * u)), { d, w: aw } = A;
+  const pos = (x, y) => (y - A.y0) * aw + x - A.x0, here = pos(s.x, s.y);
+  const rx = Int32Array.from(ring, p => p[0]), ry = Int32Array.from(ring, p => p[1]);
+  const at = Int32Array.from(ring, ([x, y]) => y * aw + x), own = Float64Array.from(at, o => d[here + o]);     // the ring's steps through A, and its values
+  let mx = 0, my = 0; for (let i = 0; i < n; i++) { mx += rx[i] / n; my += ry[i] / n; }
+  let xx = 0, yy = 0, xy = 0; for (let i = 0; i < n; i++) { const x = rx[i] - mx, y = ry[i] - my; xx += x * x; yy += y * y; xy += x * y; }
+  const det = xx * yy - xy * xy, ax = Float64Array.from(rx, x => x - mx), ay = Float64Array.from(ry, y => y - my);
+  /** Is the ring (or every k-th point of it) still inside A when moved by (dx, dy)? */
+  const fits = k => {
+    let l = Infinity, r = -Infinity, t = Infinity, b = -Infinity;
+    for (let i = 0; i < n; i += k) { l = Math.min(l, rx[i]); r = Math.max(r, rx[i]); t = Math.min(t, ry[i]); b = Math.max(b, ry[i]); }
+    l += s.x - A.x0; r += s.x - A.x0 - aw; t += s.y - A.y0; b += s.y - A.y0 - A.h;
+    return (dx, dy) => dx + l >= 0 && dy + t >= 0 && dx + r < 0 && dy + b < 0;
+  };
+  const allIn = fits(1), fewIn = fits(5);
 
   function cost(dx, dy) {
-    const X = s.x + dx, Yy = s.y + dy;
+    if (!allIn(dx, dy)) return Infinity;
+    const there = here + dy * aw + dx;
     let sd = 0, sdd = 0, sxd = 0, syd = 0;
-    for (const [x, y] of ring) {
-      const px = X + x, py = Yy + y;
-      if (px < A.x0 || py < A.y0 || px >= A.x0 + A.w || py >= A.y0 + A.h) return Infinity;
-      const d = at(s.x + x, s.y + y) - at(px, py);
-      sd += d; sdd += d * d; sxd += d * (x - mx); syd += d * (y - my);
-    }
+    for (let i = 0; i < n; i++) { const e = own[i] - d[there + at[i]]; sd += e; sdd += e * e; sxd += e * ax[i]; syd += e * ay[i]; }
     const b = (sxd * yy - syd * xy) / det, c = (syd * xx - sxd * xy) / det, m = sd / n;
-    const rms2 = Math.max(0, (sdd - n * m * m - b * sxd - c * syd) / n);
-    // prefer patches that need little brightness/tilt adjustment
-    return Math.sqrt(rms2 + (0.12 * m) ** 2 + (0.35 * Math.hypot(b, c) * H) ** 2);
+    const rms2 = Math.max(0, (sdd - n * m * m - b * sxd - c * syd) / n), shift = 0.12 * m, tilt = 0.35 * hypot(b, c) * H;
+    return Math.sqrt(rms2 + shift * shift + tilt * tilt);  // prefer patches that need little brightness/tilt adjustment
   }
+  // A rough comparison picks out the promising patches; those are then compared properly.
+  const few = Math.ceil(n / 5);
+  const rough = (dx, dy) => {
+    const there = here + dy * aw + dx;
+    let a = 0, b = 0;
+    for (let i = 0; i < n; i += 5) { const e = own[i] - d[there + at[i]]; a += e; b += e * e; }
+    a /= few;
+    return b / few - 0.9 * (a * a);
+  };
   const mulx = C.sx, muly = C.sy;                          // keep chroma samples aligned
   const stepx = Math.max(1, Math.round(u / mulx)) * mulx, stepy = Math.max(1, Math.round(u / muly)) * muly;
+  const allowed = (dx, dy) => hypot(dx, dy) >= 1.85 * H && !others.some(o => hypot(o.x - s.x - dx, o.y - s.y - dy) < o.hole + 0.8 * H);
   let cand = [];
-  // A rough comparison picks out the promising patches; those are then compared properly.
-  const few = ring.filter((_, i) => i % 5 === 0).map(([x, y]) => { const v = at(s.x + x, s.y + y); return [x, y, v]; });
-  const rough = (dx, dy) => {
-    const X = s.x + dx, Yy = s.y + dy; let a = 0, b = 0;
-    for (const [x, y, v] of few) {
-      const px = X + x, py = Yy + y;
-      if (px < A.x0 || py < A.y0 || px >= A.x0 + A.w || py >= A.y0 + A.h) return Infinity;
-      const d = v - at(px, py); a += d; b += d * d;
-    }
-    return b / few.length - 0.9 * (a / few.length) ** 2;
-  };
-  const allowed = (dx, dy) => Math.hypot(dx, dy) >= 1.85 * H && !others.some(o => Math.hypot(o.x - s.x - dx, o.y - s.y - dy) < o.hole + 0.8 * H);
   for (let dy = -Math.floor(reach / stepy) * stepy; dy <= reach; dy += stepy)
-    for (let dx = -Math.floor(reach / stepx) * stepx; dx <= reach; dx += stepx) {
-      if (Math.hypot(dx, dy) > reach || !allowed(dx, dy)) continue;
-      const c = rough(dx, dy);
-      if (c < Infinity) cand.push({ dx, dy, c });
-    }
-  if (!cand.length) return null;
+    for (let dx = -Math.floor(reach / stepx) * stepx; dx <= reach; dx += stepx)
+      if (fewIn(dx, dy) && hypot(dx, dy) <= reach && allowed(dx, dy)) cand.push({ dx, dy, c: rough(dx, dy) });
   cand = cand.sort((a, b) => a.c - b.c).slice(0, 150);
   for (const t of cand) t.c = cost(t.dx, t.dy);
-  cand = cand.filter(t => t.c < Infinity);
+  cand = cand.filter(t => t.c < Infinity).sort((a, b) => a.c - b.c);
   if (!cand.length) return null;
-  cand.sort((a, b) => a.c - b.c);
   let top = cand.slice(0, 24);
   if (stepx > mulx || stepy > muly) top = top.slice(0, 10).map(t => {
     let b = t;
@@ -373,21 +449,25 @@ function plan(img, s, u, avoid) {
   });
   // The ring can't see what's inside the source patch: reject ones hiding detail of their own.
   for (const t of top) {
-    const src = ring.map(([x, y]) => [x, y, at(s.x + t.dx + x, s.y + t.dy + y)]), f = fitPlane(src);
+    const there = pos(s.x + t.dx, s.y + t.dy), f = fitPlane(rx, ry, Float64Array.from(at, o => d[there + o]));
     let ss = 0;
-    for (const [x, y] of core) ss += (at(s.x + t.dx + x, s.y + t.dy + y) - f.at(x, y)) ** 2;
-    t.total = t.c + Math.max(0, Math.sqrt(ss / core.length) - 1.15 * f.rms);
+    for (const [x, y] of core) { const e = d[there + y * aw + x] - f.at(x, y); ss += e * e; }
+    t.total = t.c + Math.max(0, Math.sqrt(ss / core.length) - 1.15 * f.rms());
   }
-  top.sort((a, b) => a.total - b.total);
-  const best = top[0];
+  const best = top.sort((a, b) => a.total - b.total)[0];
   best.cost = cost(best.dx, best.dy);
 
   // Predicted clean picture minus actual picture = the dust's shadow.
-  const B = H + Math.ceil(ringW), W = 2 * B + 1;
-  const pred = blend(Y, s, best, H, ring, u);
-  const smooth = blur({ x0: 0, y0: 0, w: W, h: W, d: boxDiff(pred, W, B, H) }, 0.7 * u).d;
-  let peak = 0, pk = 0; const rin = Math.max(1.5 * u, 0.6 * s.r);
-  for (let y = -B; y <= B; y++) for (let x = -B; x <= B; x++) if (Math.hypot(x, y) <= rin && smooth[(y + B) * W + x + B] > peak) { peak = smooth[(y + B) * W + x + B]; pk = (y + B) * W + x + B; }
+  const B = H + Math.ceil(ringW), W = 2 * B + 1, value = blend(Y, s, best, H, ring, u);
+  const pred = new Float64Array(W * W), diff = new Float32Array(W * W), raw = region(Y, s.x, s.y, B);
+  for (let y = -B, i = 0; y <= B; y++) for (let x = -B; x <= B; x++, i++) {
+    if (!inside(s.x + x, s.y + y) || hypot(x, y) > B) continue;
+    pred[i] = value(s.x + x, s.y + y);
+    diff[i] = pred[i] - raw.d[(s.y + y - raw.y0) * raw.w + s.x + x - raw.x0];
+  }
+  const smooth = blur({ w: W, h: W, d: diff }, kernel(0.7 * u)).d, rin = Math.max(1.5 * u, 0.6 * s.r);
+  let peak = 0, pk = 0;
+  for (let y = -B, i = 0; y <= B; y++) for (let x = -B; x <= B; x++, i++) if (smooth[i] > peak && hypot(x, y) <= rin) { peak = smooth[i]; pk = i; }
   if (!(peak > 0)) return null;
   const thr = Math.max(0.1 * peak, Math.min(0.4 * peak, 1.3 * best.cost));
   const dist = new Float32Array(W * W).fill(1e6), stack = [pk], seen = new Uint8Array(W * W); seen[pk] = 1;
@@ -397,35 +477,25 @@ function plan(img, s, u, avoid) {
     dist[i] = 0; area++;
     for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const X = x + a, Yy = y + b, k = Yy * W + X;
-      if (X < 0 || Yy < 0 || X >= W || Yy >= W || seen[k] || smooth[k] < thr || Math.hypot(X - B, Yy - B) > H) continue;
+      if (X < 0 || Yy < 0 || X >= W || Yy >= W || seen[k] || smooth[k] < thr || hypot(X - B, Yy - B) > H) continue;
       seen[k] = 1; stack.push(k);
     }
   }
-  for (let y = -B; y <= B; y++) for (let x = -B; x <= B; x++) {
-    const r = Math.hypot(x, y);
-    if (r > H - 1.5 * u && r <= H && inside(s.x + x, s.y + y)) { rim++; if (smooth[(y + B) * W + x + B] > 0.35 * peak) rimHit++; }
+  for (let y = -B, i = 0; y <= B; y++) for (let x = -B; x <= B; x++, i++) {
+    const r = hypot(x, y);
+    if (r > H - 1.5 * u && r <= H && inside(s.x + x, s.y + y)) { rim++; if (smooth[i] > 0.35 * peak) rimHit++; }
   }
   chamfer(dist, W);
   const grow = Math.max(2 * u, 0.25 * s.r), feather = Math.max(1.5 * u, 0.25 * s.r);
   const mask = new Float32Array(W * W);
-  for (let y = -B; y <= B; y++) for (let x = -B; x <= B; x++) {
-    const i = (y + B) * W + x + B;
-    let t = Math.min(1, Math.max(0, (grow + feather - dist[i]) / feather));
-    t = Math.min(t, Math.max(0, (B - Math.hypot(x, y)) / (B - H + 1e-6)));
+  for (let y = -B, i = 0; y <= B; y++) for (let x = -B; x <= B; x++, i++) {
+    const t = Math.min(clamp((grow + feather - dist[i]) / feather, 0, 1), Math.max(0, (B - hypot(x, y)) / (B - H + 1e-6)));
     mask[i] = t * t * (3 - 2 * t);
   }
-  return { ...best, ring, H, B, W, mask, peak, area: area / u / u, spread: rimHit / Math.max(1, rim) };
-
-  function boxDiff(p, W, B, H) {
-    const o = new Float32Array(W * W), raw = region(Y, s.x, s.y, B);
-    for (let y = -B; y <= B; y++) for (let x = -B; x <= B; x++) {
-      const px = s.x + x, py = s.y + y;
-      if (inside(px, py) && Math.hypot(x, y) <= B) o[(y + B) * W + x + B] = p(px, py) - raw.d[(py - raw.y0) * raw.w + px - raw.x0];
-    }
-    return o;
-  }
+  return { ...best, ring, H, B, W, pred, mask, peak, area: area / u / u, spread: rimHit / Math.max(1, rim) };
 }
 
+/** Distances: from 0 where a thing is, spread outward over a W x W picture, in place. */
 function chamfer(d, W) {
   const a = 1, b = Math.SQRT2;
   for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
@@ -450,30 +520,30 @@ function chamfer(d, W) {
 function blend(plane, s, t, H, ring, u) {
   const { sx, sy } = plane, cx = s.x / sx, cy = s.y / sy, ox = t.dx / sx, oy = t.dy / sy;
   const half = Math.max(Math.abs(ox), Math.abs(oy)) + 2 * H / Math.min(sx, sy) + 4;
-  const raw = region(plane, cx, cy, half), A = blur(raw, Math.max(0.4, 0.8 * u / Math.max(sx, sy)));
-  const get = (r, x, y) => r.d[Math.min(r.h - 1, Math.max(0, y - r.y0)) * r.w + Math.min(r.w - 1, Math.max(0, x - r.x0))];
-  const pts = ring.map(([x, y]) => {
-    const px = Math.floor((s.x + x) / sx), py = Math.floor((s.y + y) / sy);
-    return [px, py, get(A, px, py) - get(A, px + ox, py + oy)];
-  });
+  const raw = region(plane, cx, cy, half), K = kernel(Math.max(0.4, 0.8 * u / Math.max(sx, sy))), n = ring.length;
+  const soft = (x, y) => blurAt(raw.d, raw.w, 0, 0, raw.w, raw.h, K, clamp(x - raw.x0, 0, raw.w - 1), clamp(y - raw.y0, 0, raw.h - 1));
+  const X = Float64Array.from(ring, p => Math.floor((s.x + p[0]) / sx)), Y = Float64Array.from(ring, p => Math.floor((s.y + p[1]) / sy));
+  const v = Float64Array.from(X, (x, i) => soft(x, Y[i]) - soft(x + ox, Y[i] + oy));
   // Where an edge crosses the surroundings, a fraction of a pixel of misalignment looks like a
   // big brightness or colour difference. Give those points no say, or they would tint the repair.
-  let f = fitPlane(pts);
+  const say = new Float64Array(n);
+  let f = fitPlane(X, Y, v);
   for (let i = 0; i < 4; i++) {
-    const err = pts.map(([x, y, v]) => Math.abs(v - f.at(x, y))), scale = Math.max(0.5, 2 * median(err));
-    pts.forEach((p, j) => { p[3] = 1 / (1 + (err[j] / scale) ** 4); });
-    f = fitPlane(pts);
+    const err = v.map((v, i) => Math.abs(v - f.at(X[i], Y[i]))), scale = Math.max(0.5, 2 * median(err));
+    for (let j = 0; j < n; j++) say[j] = 1 / (1 + (err[j] / scale) ** 4);
+    f = fitPlane(X, Y, v, say);
   }
-  const res = pts.map(([x, y, v, w]) => [x * sx, y * sy, v - f.at(x, y), w]);
+  const rest = v.map((v, i) => v - f.at(X[i], Y[i])), rx = X.map(x => x * sx), ry = Y.map(y => y * sy);
   return (px, py) => {
+    const qx = px * sx, qy = py * sy;
     let a = 0, w = 0;
-    for (const [x, y, r, c] of res) { const d2 = (x - px * sx) ** 2 + (y - py * sy) ** 2 + u * u, k = c / (d2 * d2); a += r * k; w += k; }
-    return get(raw, px + ox, py + oy) + f.at(px, py) + a / w;
+    for (let i = 0; i < n; i++) { const x = rx[i] - qx, y = ry[i] - qy, d2 = x * x + y * y + u * u, k = say[i] / (d2 * d2); a += rest[i] * k; w += k; }
+    return nearest(raw, px + ox, py + oy) + f.at(px, py) + a / w;
   };
 }
 
 function apply(img, s, p, u) {
-  const { B, W, mask } = p;
+  const { B, W, mask } = p, count = p.ring.length;
   // Colour normally comes from the source patch, like brightness. But beside a strong colour edge
   // (a red tail fin against cloud) that can tint the repair. Dust hardly shifts colour, so there
   // each pixel's own colour tells which side of the edge it is on, and it is evened out with the
@@ -481,15 +551,15 @@ function apply(img, s, p, u) {
   const around = img.planes.map((c, i) => {
     if (!i) return null;
     const R = region(c, s.x / c.sx, s.y / c.sy, B / Math.min(c.sx, c.sy) + 1);
-    return p.ring.map(([x, y]) => {
-      const px = Math.floor((s.x + x) / c.sx), py = Math.floor((s.y + y) / c.sy);
-      return [px, py, R.d[Math.min(R.h - 1, Math.max(0, py - R.y0)) * R.w + Math.min(R.w - 1, Math.max(0, px - R.x0))]];
-    });
+    const x = p.ring.map(q => Math.floor((s.x + q[0]) / c.sx)), y = p.ring.map(q => Math.floor((s.y + q[1]) / c.sy));
+    return { x, y, v: x.map((x, i) => nearest(R, x, y[i])) };
   });
-  const colourEdge = around.some(r => r && fitPlane(r).rms > 5);
+  const colourEdge = around.some(r => r && fitPlane(r.x, r.y, r.v).rms() > 5);
   // Build every plane's change first, then commit.
   const jobs = img.planes.map((plane, pi) => {
-    const { sx, sy } = plane, own = pi > 0 && colourEdge, f = own ? null : blend(plane, s, p, p.H, p.ring, u);
+    const { sx, sy } = plane, own = pi > 0 && colourEdge;
+    const known = !pi && sx === 1 && sy === 1;             // brightness was already worked out when planning
+    const f = own || known ? null : blend(plane, s, p, p.H, p.ring, u);
     const x0 = Math.max(0, Math.floor((s.x - B) / sx)), y0 = Math.max(0, Math.floor((s.y - B) / sy));
     const x1 = Math.min(plane.w - 1, Math.ceil((s.x + B) / sx)), y1 = Math.min(plane.ht - 1, Math.ceil((s.y + B) / sy));
     const w = x1 - x0 + 1, h = y1 - y0 + 1, cur = plane.read(x0, y0, w, h), delta = new Float32Array(w * h);
@@ -503,37 +573,68 @@ function apply(img, s, p, u) {
       if (m > 0.004) {
         const old = cur[y * w + x];
         if (own) {
+          const r = around[pi];
           let sum = 0, wt = 0;
-          for (const [rx, ry, c] of around[pi]) {
-            const d2 = ((rx - x0 - x) * sx) ** 2 + ((ry - y0 - y) * sy) ** 2 + u * u, k = Math.exp(-((c - old) ** 2) / 72) / d2;
-            sum += k * c; wt += k;
+          for (let i = 0; i < count; i++) {
+            const dx = (r.x[i] - x0 - x) * sx, dy = (r.y[i] - y0 - y) * sy, off = r.v[i] - old, k = Math.exp(-(off * off) / 72) / (dx * dx + dy * dy + u * u);
+            sum += k * r.v[i]; wt += k;
           }
           if (wt > 1e-9) delta[y * w + x] = m * (sum / wt - old);
-        } else delta[y * w + x] = m * (Math.min(255, Math.max(0, f(x0 + x, y0 + y))) - old);
+        } else {
+          const value = known ? p.pred[(y0 + y - s.y + B) * W + x0 + x - s.x + B] : f(x0 + x, y0 + y);
+          delta[y * w + x] = m * (clamp(value, 0, 255) - old);
+        }
       }
     }
     return [plane, x0, y0, w, h, delta];
   });
-  let blocks = 0;
-  for (const [plane, ...a] of jobs) blocks += plane.applyDelta(...a);
-  return blocks;
+  return commit(jobs);
 }
+/** Make the changes [plane, x0, y0, w, h, delta]. Returns how many blocks that altered. */
+const commit = jobs => jobs.reduce((blocks, [plane, ...change]) => blocks + plane.applyDelta(...change), 0);
 
-/** Weighted least squares: coefficients c minimising sum w (y - row.c)^2. Rows are packed in G, m per sample. */
-function solve(G, m, y, w) {
-  const A = new Float64Array(m * m), b = new Float64Array(m), n = y.length;
-  for (let i = 0; i < n; i++) {
-    const wi = w[i]; if (!wi) continue;
-    for (let p = 0, o = i * m; p < m; p++) { const g = wi * G[o + p]; b[p] += g * y[i]; for (let q = p; q < m; q++) A[p * m + q] += g * G[o + q]; }
+/*
+ * Weighted least squares with 7 unknowns, the last of them the depth of a shadow. A row for a pixel
+ * is [1, x, y, x*x, y*y, x*y, shadow]. Trying another place or size changes only the shadow column,
+ * so the sums for the rest are made once, by background(), and used again and again by solve().
+ */
+const M = 7;
+/** Sums over the first six columns (packed in F) for the values y with weights w. */
+function background(F, y, w) {
+  const A = new Float64Array(M * M), b = new Float64Array(M), n = y.length;
+  for (let i = 0, o = 0; i < n; i++, o += 6) for (let p = 0; p < 6; p++) {
+    const g = w[i] * F[o + p];
+    b[p] += g * y[i];
+    for (let q = p; q < 6; q++) A[p * M + q] += g * F[o + q];
   }
-  for (let p = 0; p < m; p++) { A[p * m + p] *= 1 + 1e-9; A[p * m + p] += 1e-12; for (let q = 0; q < p; q++) A[p * m + q] = A[q * m + p]; }
-  for (let p = 0; p < m; p++) {
-    const d = A[p * m + p];
-    for (let q = p + 1; q < m; q++) { const k = A[q * m + p] / d; if (k) { for (let r = p; r < m; r++) A[q * m + r] -= k * A[p * m + r]; b[q] -= k * b[p]; } }
+  return { F, y, w, A, b };
+}
+/** Coefficients c that minimise sum w * (y - row.c)^2, for the shadow column t. */
+function solve({ F, y, w, A: A0, b: b0 }, t) {
+  const A = A0.slice(), b = b0.slice(), n = y.length;
+  let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, sy = 0;
+  for (let i = 0, o = 0; i < n; i++, o += 6) {
+    const k = w[i], v = t[i], g = k * v;
+    s0 += k * F[o] * v; s1 += k * F[o + 1] * v; s2 += k * F[o + 2] * v; s3 += k * F[o + 3] * v; s4 += k * F[o + 4] * v; s5 += k * F[o + 5] * v;
+    s6 += g * v; sy += g * y[i];
   }
-  for (let p = m - 1; p >= 0; p--) { for (let q = p + 1; q < m; q++) b[p] -= A[p * m + q] * b[q]; b[p] /= A[p * m + p]; }
+  [s0, s1, s2, s3, s4, s5, s6].forEach((v, p) => { A[p * M + 6] = v; });
+  b[6] = sy;
+  for (let p = 0; p < M; p++) { A[p * M + p] *= 1 + 1e-9; A[p * M + p] += 1e-12; for (let q = 0; q < p; q++) A[p * M + q] = A[q * M + p]; }
+  for (let p = 0; p < M; p++) {
+    const d = A[p * M + p];
+    for (let q = p + 1; q < M; q++) { const k = A[q * M + p] / d; if (k) { for (let r = p; r < M; r++) A[q * M + r] -= k * A[p * M + r]; b[q] -= k * b[p]; } }
+  }
+  for (let p = M - 1; p >= 0; p--) { for (let q = p + 1; q < M; q++) b[p] -= A[p * M + q] * b[q]; b[p] /= A[p * M + p]; }
   return b;
 }
+/** What the solution c leaves over at each pixel, into e. */
+function residuals({ F, y }, t, c, e) {
+  for (let i = 0, o = 0; i < e.length; i++, o += 6)
+    e[i] = y[i] - c[0] * F[o] - c[1] * F[o + 1] - c[2] * F[o + 2] - c[3] * F[o + 3] - c[4] * F[o + 4] - c[5] * F[o + 5] - c[6] * t[i];
+}
+/** Weight for a pixel that is e off, when about sigma is normal: odd ones out get little say. */
+const trusted = (e, sigma) => { const k = e / (2.5 * sigma); return 1 / (1 + k * k); };
 
 /** The even area around a speck, up to the nearest solid thing: returns a test for (x, y). */
 function openArea(A, s, u, R, slack) {
@@ -562,137 +663,167 @@ function openArea(A, s, u, R, slack) {
   };
 }
 
+/** What lift() looks at: the area around s that a shadow of radius R calls for, slightly blurred. */
+function surrounds(Y, s, u, R) {
+  const q = Math.ceil((2.2 * R + 4) * u);
+  return { ...blur(region(Y, s.x, s.y, q + 4 * u), kernel(0.5 * u)), q };
+}
+
 /**
  * The gentle repair, for faint shadows. Dust only dims what is under it, so work out how much light
  * was lost and put exactly that back: nothing is copied from elsewhere, and the picture's own
  * detail and grain stay. Returns null if no such shadow is there.
- * (x, y): expected middle; R: shadow radius in px at 1620; tone: how strongly shadows show here.
+ * (x, y): expected middle; A: surrounds(); R: shadow radius in px at 1620; tone: how strongly shadows show here.
  * known: R and tone were measured on this photo's clear specks, so only the finest adjustment is allowed.
  * beside: something solid is close by (a tree, the horizon), so go only by the open area the speck is in.
  */
-function lift(img, s, u, R, tone, others, beside, known) {
-  const Y = img.planes[0], out = 1.4 * R + 2.5, q = Math.ceil((2.2 * R + 4) * u), g = Math.max(1, Math.round(u));
-  const near = others.filter(o => o !== s && Math.hypot(o.x - s.x, o.y - s.y) < q + 1.5 * R * u);
-  const raw = region(Y, s.x, s.y, q + 4 * u), A = blur(raw, 0.5 * u), px = [], py = [], val = [];
+function lift(img, s, A, u, R, tone, others, beside, known) {
+  const Y = img.planes[0], { q } = A, g = Math.max(1, Math.round(u));
+  const near = others.filter(o => hypot(o.x - s.x, o.y - s.y) < q + 1.5 * R * u), off = (1.15 * R + 1.5) * u;
   const open = beside ? openArea(A, s, u, R, 0.03 + 1.5 * Math.log(1 / shade(s.area, R, 1)(0)) * tone) : null;
-  const free = (x, y) => !near.some(o => Math.hypot(o.x - x, o.y - y) < (1.15 * R + 1.5) * u) && (!open || open(x, y));
+  const free = (x, y) => {
+    for (let i = 0; i < near.length; i++) if (hypot(near[i].x - x, near[i].y - y) < off) return false;
+    return !open || open(x, y);
+  };
+  const px = [], py = [], val = [], F = [];
   for (let y = -q; y <= q; y += g) for (let x = -q; x <= q; x += g) {
     const X = Math.round(s.x) + x, Yy = Math.round(s.y) + y;
-    if (Math.hypot(x, y) > q || X < 0 || Yy < 0 || X >= Y.w || Yy >= Y.ht || !free(X, Yy)) continue;
-    px.push(X); py.push(Yy); val.push(Math.log(Math.max(1, A.d[(Yy - A.y0) * A.w + X - A.x0])));
+    if (hypot(x, y) > q || X < 0 || Yy < 0 || X >= Y.w || Yy >= Y.ht || !free(X, Yy)) continue;
+    const a = (X - s.x) / q, b = (Yy - s.y) / q;
+    px.push(X); py.push(Yy); val.push(Math.log(Math.max(1, A.d[(Yy - A.y0) * A.w + X - A.x0]))); F.push(1, a, b, a * a, b * b, a * b);
   }
-  const n = px.length, m = 7, G = new Float64Array(n * m);
+  const n = px.length;
   if (n < (beside ? 0.3 : 0.45) * Math.PI * (q / g) ** 2) return null;
   if (beside) {                                            // the shadow itself, and most of its rim, must be in the open
     let core = 0, spin = 0;
-    for (let i = 0; i < n; i++) { const d = Math.hypot(px[i] - s.x, py[i] - s.y) / u; if (d < R) core++; }
+    for (let i = 0; i < n; i++) if (hypot(px[i] - s.x, py[i] - s.y) / u < R) core++;
     for (let a = 0; a < 36; a++) if (free(Math.round(s.x + (1.25 * R + 1.5) * u * Math.cos(a * Math.PI / 18)), Math.round(s.y + (1.25 * R + 1.5) * u * Math.sin(a * Math.PI / 18)))) spin++;
     if (core < 0.85 * Math.PI * (R * u / g) ** 2 || spin < 25) return null;
   }
-  for (let i = 0; i < n; i++) { const x = (px[i] - s.x) / q, y = (py[i] - s.y) / q; G.set([1, x, y, x * x, y * y, x * y], i * m); }
-  const table = size => { const f = shade(s.area, size, 1), t = []; for (let i = 0; i <= 8 * (size + 12); i++) t.push(-Math.log(f(i / 8))); const top = t[0]; return d => { const k = Math.min(t.length - 2, d * 8), i = k | 0; return (t[i] + (t[i + 1] - t[i]) * (k - i)) / top; }; };
-  const w = new Float64Array(n).fill(1), e = new Float64Array(n);
-  let sigma = 1;
-  const run = (T, cx, cy, reweigh) => {
-    for (let i = 0; i < n; i++) G[i * m + 6] = -T(Math.hypot(px[i] - cx, py[i] - cy) / u);
-    let c, cost;
+  /** The shadow's profile for one size: 1 in the middle, falling to 0 outside. */
+  const table = size => {
+    const f = shade(s.area, size, 1), t = [];
+    for (let i = 0; i <= 8 * (size + 12); i++) t.push(-Math.log(f(i / 8)));
+    const top = t[0], end = t.length - 2;
+    return d => { const k = Math.min(end, d * 8), i = k | 0; return (t[i] + (t[i + 1] - t[i]) * (k - i)) / top; };
+  };
+  const rows = Float64Array.from(F), vals = Float64Array.from(val), w = new Float64Array(n).fill(1), e = new Float64Array(n), column = new Float64Array(n);
+  const shadowAt = (T, cx, cy) => { for (let i = 0; i < n; i++) column[i] = -T(hypot(px[i] - cx, py[i] - cy) / u); return column; };
+  let sigma = 1, ground = null;                            // ground: the sums that stay the same while w does
+  /** Fit background and shadow together, with the shadow's middle at (cx, cy). reweigh: rounds of sorting out odd pixels. */
+  const run = (T, cx, cy, reweigh = 0) => {
+    const t = shadowAt(T, cx, cy);
+    let c, cost = 0;
     for (let k = 0; k < (reweigh || 1); k++) {
-      c = solve(G, m, val, w); cost = 0;
-      for (let i = 0; i < n; i++) { let v = val[i]; for (let p = 0; p < m; p++) v -= c[p] * G[i * m + p]; e[i] = v; }
-      if (reweigh) { sigma = Math.max(0.0015, 1.48 * median(e.map(Math.abs))); for (let i = 0; i < n; i++) w[i] = 1 / (1 + (e[i] / (2.5 * sigma)) ** 2); }
+      ground ??= background(rows, vals, w);
+      c = solve(ground, t);
+      residuals(ground, t, c, e);
+      if (reweigh) { sigma = Math.max(0.0015, 1.48 * median(e.map(Math.abs))); for (let i = 0; i < n; i++) w[i] = trusted(e[i], sigma); ground = null; }
     }
-    for (let i = 0; i < n; i++) cost += Math.log1p((e[i] / (2.5 * sigma)) ** 2);
+    for (let i = 0; i < n; i++) { const k = e[i] / (2.5 * sigma); cost += Math.log1p(k * k); }
     return { c, cost, amp: c[6], cx, cy, T };
   };
-  let T = table(R), best = run(T, s.x, s.y, 5), size = R;
+  let best = run(table(R), s.x, s.y, 5), size = R;
   if (sigma > 0.06) return null;                           // far too busy for a faint shadow to show
   for (const step of [1, 0.5, 0.5]) {
+    const { T } = best;
     for (let pass = 0; pass < 3; pass++) {
       const from = best;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const cx = from.cx + dx * step * u, cy = from.cy + dy * step * u;
-        if (Math.hypot(cx - s.x, cy - s.y) > 2.1 * u) continue;
+        if (hypot(cx - s.x, cy - s.y) > 2.1 * u) continue;
         const r = run(T, cx, cy); if (r.cost < best.cost) best = r;
       }
       if (best === from) break;
     }
     const from = size;
-    for (const k of known ? [0.96, 1.04] : [0.87, 1.15]) { const t = table(from * k), r = run(t, best.cx, best.cy); if (r.cost < best.cost) { best = r; size = from * k; } }
-    T = best.T;
+    for (const k of known ? [0.96, 1.04] : [0.87, 1.15]) { const r = run(table(from * k), best.cx, best.cy); if (r.cost < best.cost) { best = r; size = from * k; } }
   }
   best = run(best.T, best.cx, best.cy, 4);
-  const expect = -Math.log(shade(s.area, size, 1)(0)) * tone;
+  const { cx, cy, T } = best, expect = -Math.log(shade(s.area, size, 1)(0)) * tone;
   // With the shadow lifted, how strong a "shadow" could still be read into the scenery just beside it?
-  const lifted = val.map((v, i) => v + best.amp * best.T(Math.hypot(px[i] - best.cx, py[i] - best.cy) / u)), fake = [], w0 = w.slice();
+  shadowAt(T, cx, cy);
+  const lifted = background(rows, vals.map((v, i) => v - best.amp * column[i]), w), fake = [];
   for (let a = 0; a < 12; a++) {
-    const far = (a % 2 ? 0.75 : 1.15) * size * u, cx = best.cx + far * Math.cos(a * Math.PI / 6), cy = best.cy + far * Math.sin(a * Math.PI / 6);
-    if (cx < 0 || cy < 0 || cx >= Y.w || cy >= Y.ht || !free(Math.round(cx), Math.round(cy))) continue;
-    for (let i = 0; i < n; i++) G[i * m + 6] = -best.T(Math.hypot(px[i] - cx, py[i] - cy) / u);
-    fake.push(solve(G, m, lifted, w0)[6]);
+    const far = (a % 2 ? 0.75 : 1.15) * size * u, x = cx + far * Math.cos(a * Math.PI / 6), y = cy + far * Math.sin(a * Math.PI / 6);
+    if (x < 0 || y < 0 || x >= Y.w || y >= Y.ht || !free(Math.round(x), Math.round(y))) continue;
+    fake.push(solve(lifted, shadowAt(T, x, y))[6]);
   }
   const chance = Math.max(0.0006, Math.sqrt(fake.reduce((a, v) => a + v * v, 0) / Math.max(1, fake.length)));
-  // What the fit leaves over, smoothed: beyond the shadow it shows how far to trust the background.
-  const W = 2 * q + 1, X0 = Math.round(s.x) - q, Y0 = Math.round(s.y) - q, inner = 1.05 * size + 1, outer = 1.4 * size + 2.5;
-  const fade = d => { const t = Math.min(1, Math.max(0, (outer - d) / (outer - inner))); return t * t * (3 - 2 * t); };
-  const job = (plane, value, coef, amp, sm) => {
-    const { sx, sy } = plane, x0 = Math.max(0, Math.floor((best.cx - q) / sx)), y0 = Math.max(0, Math.floor((best.cy - q) / sy));
-    const x1 = Math.min(plane.w - 1, Math.ceil((best.cx + q) / sx)), y1 = Math.min(plane.ht - 1, Math.ceil((best.cy + q) / sy)), w = x1 - x0 + 1, h = y1 - y0 + 1;
-    const d = plane.read(x0, y0, w, h), rest = new Float32Array(w * h), dist = new Float32Array(w * h), ok = new Uint8Array(w * h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x, X = (x0 + x + 0.5) * sx - 0.5, Yy = (y0 + y + 0.5) * sy - 0.5, a = (X - s.x) / q, b = (Yy - s.y) / q, D = dist[i] = Math.hypot(X - best.cx, Yy - best.cy) / u;
-      ok[i] = free(X, Yy) ? 1 : 0;
-      const bg = coef[0] + coef[1] * a + coef[2] * b + coef[3] * a * a + coef[4] * b * b + coef[5] * a * b;
-      rest[i] = ok[i] ? value(d[i]) + amp * best.T(D) - bg : 0;
-    }
-    const bl = d => blur({ x0: 0, y0: 0, w, h, d }, sm * u / Math.max(sx, sy)).d, smooth = bl(rest), share = bl(Float32Array.from(ok));
-    for (let i = 0; i < w * h; i++) smooth[i] = ok[i] ? smooth[i] / Math.max(0.3, share[i]) : 0;
-    let ss = 0, k = 0;
-    for (let i = 0; i < w * h; i++) if (ok[i] && dist[i] > outer - 0.5 && dist[i] < q / u) { ss += smooth[i] ** 2; k++; }
-    return { plane, x0, y0, w, h, d, dist, smooth, stray: Math.sqrt(ss / Math.max(1, k)) };
-  };
   if (best.amp < 0.8 * cfg.minContrast || best.amp < 2 * chance) return { amp: best.amp, expect, chance, size, stray: sigma, nothing: true };  // no shadow here
-  const lum = job(Y, v => Math.log(Math.max(1, v)), best.c, best.amp, 1.3);
+
+  const inner = 1.05 * size + 1, outer = 1.4 * size + 2.5;
+  const fade = d => { const t = clamp((outer - d) / (outer - inner), 0, 1); return t * t * (3 - 2 * t); };
+  /** What the fit leaves over in a plane, smoothed: beyond the shadow (stray) it shows how far to trust the background. */
+  const leftover = (plane, value, coef, amp, sm) => {
+    const { sx, sy } = plane, x0 = Math.max(0, Math.floor((cx - q) / sx)), y0 = Math.max(0, Math.floor((cy - q) / sy));
+    const x1 = Math.min(plane.w - 1, Math.ceil((cx + q) / sx)), y1 = Math.min(plane.ht - 1, Math.ceil((cy + q) / sy)), w = x1 - x0 + 1, h = y1 - y0 + 1;
+    const d = plane.read(x0, y0, w, h), rest = new Float32Array(w * h), dist = new Float32Array(w * h), ok = new Float32Array(w * h);
+    let gaps = false;
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+      const X = (x0 + x + 0.5) * sx - 0.5, Yy = (y0 + y + 0.5) * sy - 0.5, a = (X - s.x) / q, b = (Yy - s.y) / q, D = dist[i] = hypot(X - cx, Yy - cy) / u;
+      if (!free(X, Yy)) { gaps = true; continue; }
+      ok[i] = 1;
+      rest[i] = value(d[i]) + amp * T(D) - (coef[0] + coef[1] * a + coef[2] * b + coef[3] * a * a + coef[4] * b * b + coef[5] * a * b);
+    }
+    // Share of each pixel's blur that comes from usable pixels. Without gaps it is the same everywhere.
+    const K = kernel(sm * u / Math.max(sx, sy)), smooth = blur({ w, h, d: rest }, K).d, share = gaps ? blur({ w, h, d: ok }, K).d : null;
+    const whole = gaps ? 0 : Math.max(0.3, blurAt([1], 1, 0, 0, 1, 1, K, 0, 0));
+    let ss = 0, k = 0;
+    for (let i = 0; i < w * h; i++) {
+      if (!ok[i]) { smooth[i] = 0; continue; }
+      smooth[i] /= gaps ? Math.max(0.3, share[i]) : whole;
+      if (dist[i] > outer - 0.5 && dist[i] < q / u) { ss += smooth[i] * smooth[i]; k++; }
+    }
+    return { x0, y0, w, h, d, dist, smooth, stray: Math.sqrt(ss / Math.max(1, k)) };
+  };
+  const seen = best.amp;
+  let lum = null, amp = seen;
+  const light = () => lum ??= leftover(Y, v => Math.log(Math.max(1, v)), best.c, seen, 1.3);
   if (known) {                                             // weigh what is seen here against what the other specks say
-    const seen = 1 / chance ** 2, told = 1 / (0.2 * expect) ** 2;
-    best.fit = best.amp; best.amp = (best.amp * seen + expect * told) / (seen + told);
+    const here = 1 / (chance * chance), told = 1 / (0.2 * expect) ** 2;
+    amp = (seen * here + expect * told) / (here + told);
   }
-  const level = Math.exp(best.c[0]);
-  return { amp: best.fit || best.amp, expect, chance, stray: lum.stray, level, size, x: best.cx, y: best.cy, commit() {
-    const trust = (stray, lo, hi) => Math.min(1, Math.max(0, (hi - stray) / (hi - lo)));
-    const jobs = [], t = trust(lum.stray, 0.005, 0.011), delta = new Float32Array(lum.w * lum.h);
+  return { amp: seen, expect, chance, get stray() { return light().stray; }, level: Math.exp(best.c[0]), size, x: cx, y: cy, commit() {
+    const trust = (stray, lo, hi) => clamp((hi - stray) / (hi - lo), 0, 1);
+    const { x0, y0, w, h, d, dist, smooth, stray } = light(), t = trust(stray, 0.005, 0.011), delta = new Float32Array(w * h);
     for (let i = 0; i < delta.length; i++) {
-      const v = lum.d[i], gain = Math.exp(best.amp * best.T(lum.dist[i]) * fade(lum.dist[i]) - t * fade(lum.dist[i]) * lum.smooth[i]);
-      delta[i] = Math.min(255, Math.max(0, v * gain)) - v;
+      const v = d[i], near = fade(dist[i]), gain = near && Math.exp(amp * T(dist[i]) * near - t * near * smooth[i]);
+      delta[i] = clamp(near ? v * gain : v, 0, 255) - v;
       if (Math.abs(delta[i]) < 0.02) delta[i] = 0;
     }
-    jobs.push([Y, lum.x0, lum.y0, lum.w, lum.h, delta]);
+    const jobs = [[Y, x0, y0, w, h, delta]];
     for (const C of img.planes.slice(1)) {
-      const { sx, sy } = C, rows = [], vals = [], B = region(C, s.x / sx, s.y / sy, q / Math.min(sx, sy));
+      const { sx, sy } = C, rows = [], vals = [], t = [], B = region(C, s.x / sx, s.y / sy, q / Math.min(sx, sy));
       for (let y = 0; y < B.h; y++) for (let x = 0; x < B.w; x++) {
         const X = (B.x0 + x + 0.5) * sx - 0.5, Yy = (B.y0 + y + 0.5) * sy - 0.5;
-        if (Math.hypot(X - s.x, Yy - s.y) > q || !free(X, Yy)) continue;
-        const a = (X - s.x) / q, b = (Yy - s.y) / q; rows.push(1, a, b, a * a, b * b, a * b, -best.T(Math.hypot(X - best.cx, Yy - best.cy) / u)); vals.push(B.d[y * B.w + x]);
+        if (hypot(X - s.x, Yy - s.y) > q || !free(X, Yy)) continue;
+        const a = (X - s.x) / q, b = (Yy - s.y) / q;
+        rows.push(1, a, b, a * a, b * b, a * b); vals.push(B.d[y * B.w + x]); t.push(-T(hypot(X - cx, Yy - cy) / u));
       }
-      const k = vals.length, G2 = Float64Array.from(rows), w2 = new Float64Array(k).fill(1); let c;
-      for (let it = 0; it < 4; it++) {
-        c = solve(G2, m, vals, w2);
-        const err = vals.map((v, i) => { for (let p = 0; p < m; p++) v -= c[p] * G2[i * m + p]; return Math.abs(v); }), sg = Math.max(0.3, 1.48 * median(err));
-        err.forEach((v, i) => { w2[i] = 1 / (1 + (v / (2.5 * sg)) ** 2); });
+      const F = Float64Array.from(rows), v = Float64Array.from(vals), col = Float64Array.from(t), w = new Float64Array(v.length).fill(1), e = new Float64Array(v.length);
+      let c;
+      for (let round = 0; round < 4; round++) {
+        const g = background(F, v, w);
+        c = solve(g, col); residuals(g, col, c, e);
+        const sigma = Math.max(0.3, 1.48 * median(e.map(Math.abs)));
+        for (let i = 0; i < w.length; i++) w[i] = trusted(e[i], sigma);
       }
-      const j = job(C, v => v, c, c[6], 1.6), tc = trust(j.stray, 0.8, 2), ta = trust(j.stray, 1.2, 3), dl = new Float32Array(j.w * j.h);
-      for (let i = 0; i < dl.length; i++) { dl[i] = fade(j.dist[i]) * (ta * c[6] * best.T(j.dist[i]) - tc * j.smooth[i]); if (Math.abs(dl[i]) < 0.05) dl[i] = 0; }
-      jobs.push([C, j.x0, j.y0, j.w, j.h, dl]);
+      const j = leftover(C, v => v, c, c[6], 1.6), tc = trust(j.stray, 0.8, 2), ta = trust(j.stray, 1.2, 3), change = new Float32Array(j.w * j.h);
+      for (let i = 0; i < change.length; i++) {
+        change[i] = fade(j.dist[i]) * (ta * c[6] * T(j.dist[i]) - tc * j.smooth[i]);
+        if (Math.abs(change[i]) < 0.05) change[i] = 0;
+      }
+      jobs.push([C, j.x0, j.y0, j.w, j.h, change]);
     }
-    let blocks = 0;
-    for (const [plane, ...a] of jobs) blocks += plane.applyDelta(...a);
-    return blocks;
+    return commit(jobs);
   } };
 }
 
 const VIEWS = {
   0: (x, y) => [x, y],
-  90: (x, y) => [1079 - y, x],                             // photo already turned clockwise
-  270: (x, y) => [y, 1619 - x],
+  90: (x, y) => [REF / ASPECT - 1 - y, x],                 // photo already turned clockwise
+  270: (x, y) => [y, REF - 1 - x],
 };
 
 /** The f-number the camera recorded, or null. */
@@ -714,8 +845,9 @@ function support(o, p) {
   if (!o) return 0;
   // The search picks the darkest place in reach, so even with no speck it finds a little.
   // The logarithm keeps one odd reading (scenery in the way) from outvoting the rest.
-  const n = o.noise, miss = (q, sd) => Math.log1p(((o.contrast - Math.hypot(q, 0.8 * n)) / sd) ** 2);
-  return (miss(0, Math.hypot(n, 0.003)) - miss(p, Math.hypot(n, 0.12 * p, 0.003))) / (1 + (20 * n) ** 2);
+  const n = o.noise, least = 0.8 * n;
+  const miss = (q, sd) => { const k = (o.contrast - hypot(q, least)) / sd; return Math.log1p(k * k); };
+  return (miss(0, hypot(n, 0.003)) - miss(p, Math.hypot(n, 0.12 * p, 0.003))) / (1 + (20 * n) ** 2);
 }
 
 /**
@@ -746,12 +878,12 @@ function fit(Y, spots, u, fnum) {
  * several px in the corners. Find the stretch that lines the map up with this photo.
  */
 function align(Y, place, u, f) {
-  const r0 = probeSize(f.size), far = place(1 + 8 * 0.002).slice(0, cfg.voters), light = far.map(s => predict(s.area, f.size));
-  const around = place(1).slice(0, cfg.voters).map((s, i) => surroundings(Y, s, u, r0, 1.5 + Math.hypot(s.x - far[i].x, s.y - far[i].y) / u));
+  const r0 = probeSize(f.size), far = place(1 + 8 * 0.002).slice(0, cfg.voters), light = far.map(s => f.tone * predict(s.area, f.size));
+  const around = place(1).slice(0, cfg.voters).map((s, i) => surroundings(Y, s, u, r0, 1.5 + hypot(s.x - far[i].x, s.y - far[i].y) / u));
   const scores = [];
   for (let k = -8; k <= 8; k++) {
     let score = -0.06 * k * k;                             // most lenses stretch it very little
-    place(1 + k * 0.002).slice(0, cfg.voters).forEach((s, i) => { score += support(probe(Y, s, u, [r0], 1.5, around[i])[0], f.tone * light[i]); });
+    place(1 + k * 0.002).slice(0, cfg.voters).forEach((s, i) => { score += support(probe(Y, s, u, [r0], 1.5, around[i])[0], light[i]); });
     scores.push(score);
   }
   const top = Math.max(...scores);                         // average over the likely ones: steadier than the single best
@@ -764,14 +896,13 @@ const visible = (s, u) => cfg.minContrast * Math.max(1, 3.2 * u / s.r);
 /** Decide which spots are really visible in this photo. */
 function detect(img, map) {
   const ratio = Math.max(img.width, img.height) / Math.min(img.width, img.height);
-  if (Math.abs(ratio - ASPECT) > 0.015) return { skipped: 'cropped (not 3:2), so dust positions don’t line up', spots: [], all: [] };
-  if (Math.max(img.width, img.height) < 1000) return { skipped: 'too small to check reliably', spots: [], all: [] };
+  if (Math.abs(ratio - ASPECT) > 0.015) return { skipped: 'cropped (not 3:2), so dust positions don’t line up', all: [] };
+  if (Math.max(img.width, img.height) < 1000) return { skipped: 'too small to check reliably', all: [] };
   // Looking for dust needs no more detail than the map has, so big photos are judged at a reduced
   // size (w, h, u and all positions below). Repairs are made at full size.
   const full = Math.max(img.width, img.height) / REF, fnum = aperture(img);
   let k = 1; while (k < 8 && full / k >= 2) k *= 2;
-  let Y = reduced(img.planes[0], k);
-  const u = full / k, w = img.width / k, h = img.height / k, up = v => (v + 0.5) * k - 0.5;
+  const u = full / k, Y = new View(img.planes[0], k, 0.55 * u), w = img.width / k, h = img.height / k, up = v => (v + 0.5) * k - 0.5;
   let best = null;
   for (const v of img.width >= img.height ? [0] : [90, 270]) {
     const place = (z, m = map) => m.map(([x, y, area]) => {
@@ -781,19 +912,19 @@ function detect(img, map) {
     const f = fit(Y, place(1).slice(0, cfg.voters), u, fnum);
     if (!best || f.score > best.f.score) best = { f, place };
   }
-  let { f, place } = best, places = place(1);
-  const all = places.map(p => ({ mapX: up(p.x), mapY: up(p.y), area: p.area })), spots = [];
+  const { f, place } = best, all = map.map(([, , area]) => ({ area }));
   // Blotchy grain can look like dust anywhere. If the map fits nearly as well back to front, it isn't dust.
   let fluke = 0;
   if (f.score >= cfg.evidence && f.score < 150) for (const [mx, my] of [[1, 0], [0, 1], [1, 1]]) {
     const wrong = map.slice(0, cfg.voters).map(([x, y, a]) => [mx ? REF - 1 - x : x, my ? REF / ASPECT - 1 - y : y, a]);
     fluke = Math.max(fluke, fit(Y, place(1, wrong), u, fnum).score);
   }
-  if (f.score < Math.max(cfg.evidence, 1.3 * fluke) || f.votes < 2) { all.forEach(s => { s.why = 'dust not showing in this photo'; }); return { spots, all, u: full, shadow: null, fnum }; }
+  if (f.score < Math.max(cfg.evidence, 1.3 * fluke) || f.votes < 2) { all.forEach(s => { s.why = 'dust not showing in this photo'; }); return { all, u: full, shadow: null, fnum }; }
   f.stretch = align(Y, place, u, f);
-  places = place(f.stretch);
+  const places = place(f.stretch);
   // What each speck should look like in this photo, wherever it can be seen.
-  all.forEach((s, i) => Object.assign(s, { x: up(places[i].x), y: up(places[i].y), atX: up(places[i].x), atY: up(places[i].y), expect: Math.min(0.9, f.tone * predict(s.area, f.size)) }));
+  all.forEach((s, i) => { const x = up(places[i].x), y = up(places[i].y); Object.assign(s, { x, y, atX: x, atY: y, expect: Math.min(0.9, f.tone * predict(s.area, f.size)) }); });
+  let spots;
   const judge = (s, i) => {
     const m = measure(Y, places[i], u, f.size);
     if (!m) { s.why = 'at the edge of the frame'; return; }
@@ -806,25 +937,25 @@ function detect(img, map) {
     const expected = rel > 0.55 && rel < 1.8;
     const whole = Math.min(s.x, s.y, img.width - 1 - s.x, img.height - 1 - s.y) >= s.r;
     if (clear < cfg.clear && (!expected || s.contrast < cfg.overNoise * s.grain)) { s.why = 'hidden by texture'; return; }
-    s.confident = clear >= cfg.clear && whole;
-    s.need = s.confident ? 3 : expected ? 3.8 : 4.5;       // how far the shadow must stand clear of the patch mismatch
+    s.need = clear >= cfg.clear && whole ? 3 : expected ? 3.8 : 4.5;       // how far the shadow must stand clear of the patch mismatch
     spots.push(s);
   };
-  const find = near => {                                   // near: only look beside these
-    spots.length = 0;
-    Y = reduced(img.planes[0], k);
+  /** The spots that show now, among those not fixed yet. near: only look beside these. */
+  const find = near => {
+    spots = [];
+    Y.refresh();                                           // repairs have changed the picture
     all.forEach((s, i) => {
-      if (!s.fixed && (!near || near.some(o => Math.hypot(o.x - up(places[i].x), o.y - up(places[i].y)) < 2 * o.hole + 4 * full))) { delete s.why; judge(s, i); }
+      if (!s.fixed && (!near || near.some(o => hypot(o.x - s.atX, o.y - s.atY) < 2 * o.hole + 4 * full))) { delete s.why; judge(s, i); }
     });
     return spots;
   };
-  return { spots, all, u: full, fnum, shadow: f, find };
+  return { all, u: full, fnum, shadow: f, find };
 }
 
 /** bytes in -> { bytes, spots, skipped? }. With nothing to repair, returns the input itself. */
 function clean(bytes, map = DUST) {
   const img = J.decode(bytes), found = detect(img, map), fixed = [], { shadow, all, u } = found;
-  const done = (s, how) => { s.fixed = how; delete s.why; fixed.push(s); };
+  const done = (s, how) => { s.fixed = how; delete s.why; fixed.push(s); return true; };
   // Between, say, a cloud bank and the horizon the light can't be modelled, but a patch from the
   // same height may match it closely. Only for something of just the right size and darkness.
   const patched = (s, others) => {
@@ -836,27 +967,27 @@ function clean(bytes, map = DUST) {
     const exact = rel > 0.7 && rel < 1.4 && wide > 0.6 && wide < 1.5;
     if (!exact && p.peak < 5 * p.cost) return false;
     if (peak < cfg.minContrast || p.peak < cfg.minLevels || rel < 0.6 || rel > 1.9 || wide < 0.5 || wide > 1.9 || !apply(img, at, p, u)) return false;
-    Object.assign(s, { x: at.x, y: at.y, r: at.r, hole: at.hole, contrast: peak, plan: p });
-    done(s, 'replaced'); return true;
+    Object.assign(s, { x: at.x, y: at.y, r: at.r, hole: at.hole, contrast: peak });
+    return done(s, 'replaced');
   };
   let known = null;                                        // this photo's shadow size and tone, once clear specks have shown it
   const gently = s => {
     const others = all.filter(o => !o.fixed && o !== s && o.expect > 0.004), at = { x: s.atX, y: s.atY, area: s.area };
-    const attempt = beside => known ? lift(img, at, u, known.size, known.tone, others, beside, true) : lift(img, at, u, shadow.size, shadow.tone, others, beside);
+    const { size, tone } = known || shadow, A = surrounds(img.planes[0], at, u, size);
+    const attempt = beside => lift(img, at, A, u, size, tone, others, beside, !!known);
     const good = l => {
       if (!l || l.nothing) return false;
       const peak = 1 - Math.exp(-l.amp), odd = Math.abs(Math.log(l.amp / l.expect));  // odd: how far from the darkness expected here
       return peak >= cfg.minContrast && peak * l.level >= cfg.minLevels && peak <= cfg.deepest && odd < 0.92 &&
         (shadow.size >= cfg.wide ? l.amp > (cfg.liftClear + 2.5 * odd) * l.chance : l.amp > (7 + 2.5 * odd) * l.chance && l.amp > 4 * l.stray);  // small ones look more like grain
     };
-    let l = attempt(false); s.lift = l;
-    if (!l || l.stray > 0.005) { const b = attempt(true); if (good(b) && (!good(l) || b.stray < l.stray)) l = s.lift = b; }
+    let l = attempt(false);
+    if (!l || l.stray > 0.005) { const b = attempt(true); if (good(b) && (!good(l) || b.stray < l.stray)) l = b; }
     if (l && (l.nothing ? l.amp > 0 : l.stray > 0.008 && l.stray < 0.08) && s.expect > 0.008 && patched(s, others)) return true;
-    if (!good(l)) return false;
-    if (!l.commit()) return false;
+    if (!good(l) || !l.commit()) return false;
     const peak = 1 - Math.exp(-l.amp);
     Object.assign(s, { x: Math.round(l.x), y: Math.round(l.y), hole: (1.4 * l.size + 2.5) * u, contrast: peak, r: l.size * u });
-    done(s, 'lifted'); return true;
+    return done(s, 'lifted');
   };
   if (shadow) {
     const wide = shadow.size >= cfg.wide;
@@ -867,8 +998,8 @@ function clean(bytes, map = DUST) {
       for (let round = 0; round < 5; round++) {
         const others = all.filter(o => o.expect > 0.004), got = [];
         for (const s of seen.slice(0, 40)) {
-          const l = lift(img, { x: s.atX, y: s.atY, area: s.area }, u, size, tone, others.filter(o => o !== s));
-          if (l && !l.nothing && l.amp > 10 * l.chance && l.stray < 0.006 && Math.abs(Math.log(l.amp / l.expect)) < 0.92) got.push(l);
+          const at = { x: s.atX, y: s.atY, area: s.area }, l = lift(img, at, surrounds(img.planes[0], at, u, size), u, size, tone, others.filter(o => o !== s));
+          if (l && !l.nothing && l.amp > 10 * l.chance && Math.abs(Math.log(l.amp / l.expect)) < 0.92 && l.stray < 0.006) got.push(l);   // stray last: it takes the most work
           if (got.length === 12) break;
         }
         if (got.length < 3) break;
@@ -878,23 +1009,23 @@ function clean(bytes, map = DUST) {
         if (step < 0.04) break;
       }
       if (known) for (const s of all) s.expect = Math.min(0.9, known.tone * predict(s.area, known.size));
-      seen.filter(s => s.expect > (known ? 0.0035 : 0.003)).forEach(s => gently(s));
+      seen.filter(s => s.expect > (known ? 0.0035 : 0.003)).forEach(gently);
     }
     for (let pass = 0; pass < 2; pass++) {
-      const queue = found.find(pass ? fixed : null).slice().sort((a, b) => b.depth * b.r - a.depth * a.r), pending = queue.slice();
+      const queue = found.find(pass ? fixed : null).sort((a, b) => b.depth * b.r - a.depth * a.r), pending = queue.slice();
       for (const s of queue) {
         const p = plan(img, s, u, pending);
         const reach = p && p.peak / Math.max(p.cost, 0.25);
         if (!p) s.why = 'no clean patch nearby';
         else if (reach < s.need || p.cost > cfg.maxMismatch) s.why = 'hidden by texture';
         else if (p.spread > 0.2) s.why = 'not a compact spot';
-        else if (apply(img, s, p, u)) { s.plan = p; done(s, 'replaced'); }
+        else if (apply(img, s, p, u)) done(s, 'replaced');
         if (s.fixed || gently(s)) pending.splice(pending.indexOf(s), 1);
       }
       if (!fixed.length) break;
     }
     // Last, small specks that broken cloud nearly hides: the shape test can still tell them from it.
-    if (!wide) all.filter(s => s.why === 'hidden by texture' && s.expect > 0.008 && s.contrast > 0.008).forEach(s => gently(s));
+    if (!wide) all.filter(s => s.why === 'hidden by texture' && s.expect > 0.008 && s.contrast > 0.008).forEach(gently);
   }
   return {
     bytes: fixed.length ? J.encode(img) : bytes,
@@ -903,6 +1034,6 @@ function clean(bytes, map = DUST) {
   };
 }
 
-const api = { clean, DUST, cfg };
+const api = { clean, DUST };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Dust = api;
 })(typeof self !== 'undefined' ? self : this);

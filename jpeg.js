@@ -21,16 +21,21 @@ for (let u = 0; u < 8; u++) for (let x = 0; x < 8; x++)
   DCT[u * 8 + x] = (u ? 0.5 : Math.SQRT1_2 / 2) * Math.cos((2 * x + 1) * u * Math.PI / 16);
 
 const tmp = new Float64Array(64);
-function idct(src, out) {               // src: dequantised, natural order
-  for (let v = 0; v < 8; v++) for (let x = 0; x < 8; x++) {
-    let s = 0;
-    for (let u = 0; u < 8; u++) s += src[v * 8 + u] * DCT[u * 8 + x];
-    tmp[v * 8 + x] = s;
-  }
-  for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) {
-    let s = 0;
-    for (let v = 0; v < 8; v++) s += tmp[v * 8 + x] * DCT[v * 8 + y];
-    out[y * 8 + x] = s;
+/** Block at coef[o...], dequantised by q, to pixels. Most coefficients are zero, so only the others are added up. */
+function idct(coef, o, q, out) {
+  out.fill(0);
+  for (let v = 0; v < 64; v += 8) {
+    let any = false;
+    for (let u = 0; u < 8; u++) {
+      if (!coef[o + v + u]) continue;
+      const c = coef[o + v + u] * q[v + u];
+      if (!any) { any = true; for (let x = 0; x < 8; x++) tmp[x] = c * DCT[u * 8 + x]; }
+      else for (let x = 0; x < 8; x++) tmp[x] += c * DCT[u * 8 + x];
+    }
+    if (any) for (let y = 0; y < 8; y++) {
+      const k = DCT[v + y];
+      for (let x = 0; x < 8; x++) out[y * 8 + x] += tmp[x] * k;
+    }
   }
 }
 function fdct(src, out) {
@@ -57,19 +62,18 @@ class Plane {
     this.stride = img.mcux * this.h;                      // blocks stored, incl. MCU padding
     this.rows = img.mcuy * this.v;
     this.coef = new Int16Array(this.stride * this.rows * 64);
+    this.last = new Uint8Array(this.stride * this.rows);  // per block: no coefficient beyond this one (in zigzag order) is set
     this.sx = img.hmax / this.h;                          // luma pixels per sample
     this.sy = img.vmax / this.v;
   }
   /** Decode samples [x0,x0+w) x [y0,y0+h), unclipped floats 0..255. Must lie inside the plane. */
   read(x0, y0, w, h) {
-    const out = new Float32Array(w * h), d = new Float64Array(64), p = new Float64Array(64), q = this.q;
+    const out = new Float32Array(w * h), p = new Float64Array(64);
     for (let by = y0 >> 3; by <= (y0 + h - 1) >> 3; by++) for (let bx = x0 >> 3; bx <= (x0 + w - 1) >> 3; bx++) {
-      const o = (by * this.stride + bx) * 64;
-      for (let i = 0; i < 64; i++) d[i] = this.coef[o + i] * q[i];
-      idct(d, p);
-      for (let y = Math.max(0, y0 - by * 8); y < Math.min(8, y0 + h - by * 8); y++)
-        for (let x = Math.max(0, x0 - bx * 8); x < Math.min(8, x0 + w - bx * 8); x++)
-          out[(by * 8 + y - y0) * w + bx * 8 + x - x0] = p[y * 8 + x] + 128;
+      idct(this.coef, (by * this.stride + bx) * 64, this.q, p);
+      const left = Math.max(0, x0 - bx * 8), right = Math.min(8, x0 + w - bx * 8), end = Math.min(8, y0 + h - by * 8);
+      for (let y = Math.max(0, y0 - by * 8); y < end; y++)
+        for (let x = left, o = (by * 8 + y - y0) * w + bx * 8 - x0; x < right; x++) out[o + x] = p[y * 8 + x] + 128;
     }
     return out;
   }
@@ -100,7 +104,7 @@ class Plane {
         this.coef[o + i] = Math.max(-lim, Math.min(lim - (i ? 0 : 1), this.coef[o + i] + c));
         hit = true;
       }
-      if (hit) changed++;
+      if (hit) { this.last[o >> 6] = 63; changed++; }
     }
     return changed;
   }
@@ -202,8 +206,7 @@ function decodeScan(img, b, p, comps, progressive, restart, ss, se, ah, al) {
         v = b[p];
         if (v === undefined) { hitMarker = true; v = 0; }
         else if (v === 0xFF) {
-          let n = b[p + 1];
-          if (n === 0) p += 2; else { hitMarker = true; v = 0; }
+          if (b[p + 1] === 0) p += 2; else { hitMarker = true; v = 0; }
         } else p++;
       }
       acc = ((acc << 8) | v) & 0x1FFFFFF; nbits += 8;
@@ -229,23 +232,27 @@ function decodeScan(img, b, p, comps, progressive, restart, ss, se, ah, al) {
 
   function baseline(k, co, o) {
     k.pred += ext(sym(k.dc)); co[o] = k.pred;
-    for (let i = 1; i < 64;) {
+    let i = 1, last = 0;
+    while (i < 64) {
       const rs = sym(k.ac), r = rs >> 4, s = rs & 15;
       if (!s) { if (r < 15) break; i += 16; continue; }
       i += r;
       if (i > 63) fail('corrupt image data');
-      co[o + ZZ[i++]] = ext(s);
+      co[o + ZZ[last = i++]] = ext(s);
     }
+    if (last > k.c.last[o >> 6]) k.c.last[o >> 6] = last;
   }
   function dcFirst(k, co, o) { k.pred += ext(sym(k.dc)); co[o] = k.pred * (1 << al); }
   function dcRefine(k, co, o) { if (bits(1)) co[o] |= 1 << al; }
   function acFirst(k, co, o) {
     if (eobrun) { eobrun--; return; }
+    const at = o >> 6;
     for (let i = ss; i <= se;) {
       const rs = sym(k.ac), r = rs >> 4, s = rs & 15;
       if (!s) { if (r < 15) { eobrun = (1 << r) - 1 + bits(r); break; } i += 16; continue; }
       i += r;
       if (i > 63) fail('corrupt image data');
+      if (i > k.c.last[at]) k.c.last[at] = i;
       co[o + ZZ[i++]] = ext(s) * (1 << al);
     }
   }
@@ -261,7 +268,7 @@ function decodeScan(img, b, p, comps, progressive, restart, ss, se, ah, al) {
       for (; i <= se; i++) {
         const z = o + ZZ[i];
         if (co[z]) nudge(z);
-        else { if (!r) { if (v) co[z] = v; break; } r--; }
+        else { if (!r) { if (v) { co[z] = v; if (i > k.c.last[o >> 6]) k.c.last[o >> 6] = i; } break; } r--; }
       }
     }
     if (eobrun) {
@@ -327,35 +334,39 @@ function buildHuff(freq) {
 const cat = v => 32 - Math.clz32(v < 0 ? -v : v);
 
 function encode(img) {
-  // Visit every block in interleaved order. Tables are rebuilt because repaired blocks may
-  // need symbols the original tables lack; that changes how bits are packed, not the picture.
-  function walk(emit) {
+  // Visit every block in interleaved order, a row of MCUs at a time, and list what to write as
+  // value << 10 | table << 8 | symbol. Tables: luma DC, chroma DC, luma AC, chroma AC.
+  const list = new Int32Array(64 * img.mcux * img.planes.reduce((a, c) => a + c.h * c.v, 0));
+  function* rows() {
     const pred = img.planes.map(() => 0);
-    const single = img.planes.length === 1;
-    for (let my = 0; my < img.mcuy; my++) for (let mx = 0; mx < img.mcux; mx++)
-      for (let ci = 0; ci < img.planes.length; ci++) {
-        const c = img.planes[ci], co = c.coef, t = ci ? 1 : 0;
-        for (let v = 0; v < (single ? 1 : c.v); v++) for (let h = 0; h < (single ? 1 : c.h); h++) {
-          const o = ((my * c.v + v) * c.stride + mx * c.h + h) * 64;
-          const diff = co[o] - pred[ci]; pred[ci] = co[o];
-          const s = cat(diff);
-          emit(t, s, diff, s);
-          let run = 0;
-          for (let i = 1; i < 64; i++) {
-            const val = co[o + ZZ[i]];
-            if (!val) { run++; continue; }
-            while (run > 15) { emit(t + 2, 0xF0, 0, 0); run -= 16; }
-            const n = cat(val);
-            emit(t + 2, (run << 4) | n, val, n);
-            run = 0;
-          }
-          if (run) emit(t + 2, 0, 0, 0);
-        }
-      }
+    for (let my = 0; my < img.mcuy; my++) yield row(my, pred);
   }
-  const freq = [0, 1, 2, 3].map(() => new Float64Array(256));
-  walk((t, s) => { freq[t][s]++; });
-  const tables = freq.map(f => f.some(x => x) ? buildHuff(f) : null);     // greyscale has no chroma tables
+  function row(my, pred) {
+    let n = 0;
+    for (let mx = 0; mx < img.mcux; mx++) for (let ci = 0; ci < img.planes.length; ci++) {
+      const c = img.planes[ci], co = c.coef, dc = ci ? 0x100 : 0, ac = dc | 0x200;
+      for (let v = 0; v < c.v; v++) for (let h = 0; h < c.h; h++) {
+        const o = ((my * c.v + v) * c.stride + mx * c.h + h) * 64, last = c.last[o >> 6];
+        const diff = co[o] - pred[ci]; pred[ci] = co[o];
+        list[n++] = diff << 10 | dc | cat(diff);
+        let run = 0;
+        for (let i = 1; i <= last; i++) {
+          const val = co[o + ZZ[i]];
+          if (!val) { run++; continue; }
+          for (; run > 15; run -= 16) list[n++] = ac | 0xF0;
+          list[n++] = val << 10 | ac | run << 4 | cat(val);
+          run = 0;
+        }
+        if (run || last < 63) list[n++] = ac;
+      }
+    }
+    return n;
+  }
+  // Tables are rebuilt because repaired blocks may need symbols the original tables lack; that
+  // changes how bits are packed, not the picture.
+  const freq = new Float64Array(1024);
+  for (const n of rows()) for (let i = 0; i < n; i++) freq[list[i] & 1023]++;
+  const tables = [0, 256, 512, 768].map(t => { const f = freq.subarray(t, t + 256); return f.some(x => x) ? buildHuff(f) : null; });   // greyscale has no chroma tables
 
   let out = new Uint8Array(img.bytes.length + 65536), n = 0;
   const room = k => { if (n + k > out.length) { const o = new Uint8Array((n + k) * 1.5 | 0); o.set(out.subarray(0, n)); out = o; } };
@@ -372,6 +383,9 @@ function encode(img) {
   }
   put([0xFF, 0xDA, 0, 6 + 2 * img.planes.length, img.planes.length, ...img.planes.flatMap((c, i) => [c.id, i ? 0x11 : 0]), 0, 63, 0]);
 
+  // The code of every symbol, and its length, by the lowest 10 bits of a list entry.
+  const code = new Int32Array(1024), size = new Uint8Array(1024);
+  tables.forEach((t, i) => { if (t) { code.set(t.code, i * 256); size.set(t.len, i * 256); } });
   let acc = 0, nb = 0;
   const push = (v, k) => {
     acc = (acc << k) | v; nb += k;                         // k <= 16, nb < 8 beforehand
@@ -381,12 +395,14 @@ function encode(img) {
     }
     acc &= (1 << nb) - 1;
   };
-  walk((t, s, v, k) => {
-    if (n + 16 > out.length) room(16);
-    const h = tables[t];
-    push(h.code[s], h.len[s]);
-    if (k) push(v < 0 ? v + (1 << k) - 1 : v, k);
-  });
+  for (const count of rows()) {
+    room(count * 8);                                       // at most 4 bytes an entry, each perhaps followed by a zero
+    for (let i = 0; i < count; i++) {
+      const e = list[i], v = e >> 10, k = e & 15;
+      push(code[e & 1023], size[e & 1023]);
+      if (k) push(v < 0 ? v + (1 << k) - 1 : v, k);
+    }
+  }
   if (nb) push((1 << (8 - nb)) - 1, 8 - nb);
   put([0xFF, 0xD9]);
 
