@@ -65,6 +65,7 @@ class Plane {
     this.last = new Uint8Array(this.stride * this.rows);  // per block: no coefficient beyond this one (in zigzag order) is set
     this.sx = img.hmax / this.h;                          // luma pixels per sample
     this.sy = img.vmax / this.v;
+    this.edits = [];                                      // areas changed by applyDelta: [x0, y0, x1, y1], whole blocks
   }
   /** Decode samples [x0,x0+w) x [y0,y0+h), unclipped floats 0..255. Must lie inside the plane. */
   read(x0, y0, w, h) {
@@ -106,6 +107,7 @@ class Plane {
       }
       if (hit) { this.last[o >> 6] = 63; changed++; }
     }
+    if (changed) this.edits.push([x0 & ~7, y0 & ~7, (x0 + w + 7) & ~7, (y0 + h + 7) & ~7]);
     return changed;
   }
 }

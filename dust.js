@@ -198,10 +198,19 @@ class View {
     this.raw = new Float32Array(this.w * this.ht); this.soft = new Float32Array(this.w * this.ht);
     this.across = Math.ceil(this.w / TILE);
     this.got = [0, 1].map(() => new Uint8Array(this.across * Math.ceil(this.ht / TILE)));   // which tiles are there: plain, blurred
-    this.discs = new Map();
+    this.discs = new Map(); this.upTo = plane.edits.length;
   }
-  /** The plane has changed: start again. */
-  refresh() { for (const g of this.got) g.fill(0); }
+  /** Forget the tiles that repairs have changed since last time. */
+  refresh() {
+    const { edits } = this.plane, n = this.K.length >> 1;
+    for (; this.upTo < edits.length; this.upTo++) {
+      const [x0, y0, x1, y1] = edits[this.upTo].map(v => v / this.k);
+      this.got.forEach((got, blurred) => {
+        const m = blurred && n, right = Math.min(this.w, x1 + m), bottom = Math.min(this.ht, y1 + m);
+        for (let ty = Math.floor(Math.max(0, y0 - m) / TILE); ty * TILE < bottom; ty++) for (let tx = Math.floor(Math.max(0, x0 - m) / TILE); tx * TILE < right; tx++) got[ty * this.across + tx] = 0;
+      });
+    }
+  }
   /** Have [x0, x1) x [y0, y1) ready, blurred or not. */
   need(blurred, x0, y0, x1, y1) {
     const got = this.got[blurred];
@@ -315,29 +324,40 @@ function probe(Y, spot, u, sizes, drift = cfg.drift, seen = surroundings(Y, spot
   const step = Math.max(1, Math.round(u)), X = Math.round(spot.x), Yc = Math.round(spot.y), n = Math.floor(drift * u / step);
   return sizes.map(r0 => {
     const r = r0 * u, { core, ring, reach } = Y.disc(r, u), around = new Float64Array(ring.n), weight = r0 ** 0.8;
-    /** Background, and how much darker the disc is, with its middle at (cx, cy). Negative values are outside the window. */
-    const look = (cx, cy) => {
-      let s = 0, k = 0, m = 0;
+    const score = (depth, handicap) => depth * weight * handicap;
+    let best = null;
+    /**
+     * Background, and how much darker the disc is, with its middle at (cx, cy). Negative values are outside the window.
+     * With a handicap, null if it cannot score more than the best so far: most cannot, and counting shows that
+     * sooner than finding the median does.
+     */
+    const look = (cx, cy, handicap) => {
+      let s = 0, k = 0, m = 0, low = 0;
+      const bar = () => {                                  // a background this bright still scores no more
+        if (!handicap || !best) return -1;
+        const depth = best.score / (weight * handicap), bg = depth + s / k;
+        return score(bg - s / k, handicap) <= best.score ? bg : -1;
+      };
       if (cx - reach >= seen.left && cy - reach >= seen.top && cx + reach < seen.right && cy + reach < seen.bottom) {
         const { soft } = Y, o = cy * Y.w + cx;
         for (let i = 0; i < core.n; i++) { const v = soft[o + core.at[i]]; if (v >= 0) { s += v; k++; } }
-        for (let i = 0; i < ring.n; i++) { const v = soft[o + ring.at[i]]; if (v >= 0) around[m++] = v; }
+        const dim = bar();
+        for (let i = 0; i < ring.n; i++) { const v = soft[o + ring.at[i]]; if (v >= 0) { around[m++] = v; if (v <= dim) low++; } }
       } else {
         for (let i = 0; i < core.n; i++) { const v = seen.at(cx + core.x[i], cy + core.y[i]); if (v >= 0) { s += v; k++; } }
         for (let i = 0; i < ring.n; i++) { const v = seen.at(cx + ring.x[i], cy + ring.y[i]); if (v >= 0) around[m++] = v; }
       }
-      if (k < core.n * 0.4 || m < ring.n * 0.4) return null;
+      if (k < core.n * 0.4 || m < ring.n * 0.4 || low > m >> 1) return null;
       const bg = middle(around, m);
       return { bg, depth: bg - s / k };
     };
-    let best = null;
     for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
       const cx = X + i * step, cy = Yc + j * step;
       if (cx < 0 || cy < 0 || cx >= Y.w || cy >= Y.ht) continue;
-      const l = look(cx, cy);
+      const handicap = 1 - 0.03 * hypot(i, j) * step / u, l = look(cx, cy, handicap);
       if (!l) continue;
-      const score = l.depth * weight * (1 - 0.03 * hypot(i, j) * step / u);
-      if (!best || score > best.score) best = { bg: l.bg, depth: l.depth, score, x: cx, y: cy, r, contrast: l.depth / Math.max(16, l.bg) };
+      const total = score(l.depth, handicap);
+      if (!best || total > best.score) best = { bg: l.bg, depth: l.depth, score: total, x: cx, y: cy, r, contrast: l.depth / Math.max(16, l.bg) };
     }
     if (best) {
       // How dark do discs of this size look right next door, where there is no speck?
@@ -432,8 +452,11 @@ function plan(img, s, u, avoid) {
   const allowed = (dx, dy) => hypot(dx, dy) >= 1.85 * H && !others.some(o => hypot(o.x - s.x - dx, o.y - s.y - dy) < o.hole + 0.8 * H);
   let cand = [];
   for (let dy = -Math.floor(reach / stepy) * stepy; dy <= reach; dy += stepy)
-    for (let dx = -Math.floor(reach / stepx) * stepx; dx <= reach; dx += stepx)
-      if (fewIn(dx, dy) && hypot(dx, dy) <= reach && allowed(dx, dy)) cand.push({ dx, dy, c: rough(dx, dy) });
+    for (let dx = -Math.floor(reach / stepx) * stepx; dx <= reach; dx += stepx) {
+      if (!fewIn(dx, dy) || hypot(dx, dy) > reach || !allowed(dx, dy)) continue;
+      const c = rough(dx, dy);
+      if (c < Infinity) cand.push({ dx, dy, c });
+    }
   cand = cand.sort((a, b) => a.c - b.c).slice(0, 150);
   for (const t of cand) t.c = cost(t.dx, t.dy);
   cand = cand.filter(t => t.c < Infinity).sort((a, b) => a.c - b.c);
@@ -558,8 +581,7 @@ function apply(img, s, p, u) {
   // Build every plane's change first, then commit.
   const jobs = img.planes.map((plane, pi) => {
     const { sx, sy } = plane, own = pi > 0 && colourEdge;
-    const known = !pi && sx === 1 && sy === 1;             // brightness was already worked out when planning
-    const f = own || known ? null : blend(plane, s, p, p.H, p.ring, u);
+    const f = own || !pi ? null : blend(plane, s, p, p.H, p.ring, u);
     const x0 = Math.max(0, Math.floor((s.x - B) / sx)), y0 = Math.max(0, Math.floor((s.y - B) / sy));
     const x1 = Math.min(plane.w - 1, Math.ceil((s.x + B) / sx)), y1 = Math.min(plane.ht - 1, Math.ceil((s.y + B) / sy));
     const w = x1 - x0 + 1, h = y1 - y0 + 1, cur = plane.read(x0, y0, w, h), delta = new Float32Array(w * h);
@@ -581,7 +603,7 @@ function apply(img, s, p, u) {
           }
           if (wt > 1e-9) delta[y * w + x] = m * (sum / wt - old);
         } else {
-          const value = known ? p.pred[(y0 + y - s.y + B) * W + x0 + x - s.x + B] : f(x0 + x, y0 + y);
+          const value = pi ? f(x0 + x, y0 + y) : p.pred[(y0 + y - s.y + B) * W + x0 + x - s.x + B];   // brightness was already worked out when planning
           delta[y * w + x] = m * (clamp(value, 0, 255) - old);
         }
       }
@@ -847,7 +869,15 @@ function support(o, p) {
   // The logarithm keeps one odd reading (scenery in the way) from outvoting the rest.
   const n = o.noise, least = 0.8 * n;
   const miss = (q, sd) => { const k = (o.contrast - hypot(q, least)) / sd; return Math.log1p(k * k); };
-  return (miss(0, hypot(n, 0.003)) - miss(p, Math.hypot(n, 0.12 * p, 0.003))) / (1 + (20 * n) ** 2);
+  o.none ??= miss(0, hypot(n, 0.003));
+  return (o.none - miss(p, Math.hypot(n, 0.12 * p, 0.003))) / (1 + (20 * n) ** 2);
+}
+
+/** What every probe should read for a speck of this area, at every shadow size. The same for all photos, so worked out once. */
+const readings = new Map();
+function expected(area) {
+  if (!readings.has(area)) readings.set(area, RADII.map(size => PROBES.map(r0 => predict(area, size, r0))));
+  return readings.get(area);
 }
 
 /**
@@ -855,21 +885,20 @@ function support(o, p) {
  * once, against the alternative that no dust shows. Specks lost in texture hardly count.
  */
 function fit(Y, spots, u, fnum) {
-  const sample = spots.map(s => [s, probe(Y, s, u, PROBES)]);
+  const sample = spots.map(s => probe(Y, s, u, PROBES)), light = spots.map(s => expected(s.area));
   let best = { score: -Infinity };
-  for (const size of RADII) {
+  RADII.forEach((size, j) => {
     const prior = fnum ? -Math.min(8, Math.log(size * fnum / SHADOW) ** 2 / 0.18) : 0;
-    const light = sample.map(([s]) => PROBES.map(r0 => predict(s.area, size, r0)));
     for (const tone of [0.5, 0.62, 0.78, 1, 1.25, 1.55, 1.9]) {
       let score = prior - Math.log(tone) ** 2 / 0.4, votes = 0;
-      sample.forEach(([, seen], k) => {
-        const gain = seen.reduce((sum, o, i) => sum + support(o, tone * light[k][i]), 0);
+      sample.forEach((seen, k) => {
+        const gain = seen.reduce((sum, o, i) => sum + support(o, tone * light[k][j][i]), 0);
         score += gain;
         if (gain > 2) votes++;
       });
       if (score > best.score) best = { score, size, tone, votes };
     }
-  }
+  });
   return best;
 }
 /**
@@ -894,29 +923,30 @@ function align(Y, place, u, f) {
 const visible = (s, u) => cfg.minContrast * Math.max(1, 3.2 * u / s.r);
 
 /** Decide which spots are really visible in this photo. */
-function detect(img, map) {
-  const ratio = Math.max(img.width, img.height) / Math.min(img.width, img.height);
+function detect(img) {
+  const long = Math.max(img.width, img.height), ratio = long / Math.min(img.width, img.height);
   if (Math.abs(ratio - ASPECT) > 0.015) return { skipped: 'cropped (not 3:2), so dust positions don’t line up', all: [] };
-  if (Math.max(img.width, img.height) < 1000) return { skipped: 'too small to check reliably', all: [] };
+  if (long < 1000) return { skipped: 'too small to check reliably', all: [] };
+  if (img.planes[0].sx * img.planes[0].sy !== 1) return { skipped: 'stored in an unusual way (brightness coarser than colour)', all: [] };
   // Looking for dust needs no more detail than the map has, so big photos are judged at a reduced
   // size (w, h, u and all positions below). Repairs are made at full size.
-  const full = Math.max(img.width, img.height) / REF, fnum = aperture(img);
+  const full = long / REF, fnum = aperture(img);
   let k = 1; while (k < 8 && full / k >= 2) k *= 2;
   const u = full / k, Y = new View(img.planes[0], k, 0.55 * u), w = img.width / k, h = img.height / k, up = v => (v + 0.5) * k - 0.5;
   let best = null;
   for (const v of img.width >= img.height ? [0] : [90, 270]) {
-    const place = (z, m = map) => m.map(([x, y, area]) => {
+    const place = (z, m = DUST) => m.map(([x, y, area]) => {
       const [a, b] = VIEWS[v](x, y), at = (p, size) => Math.max(0, Math.min(size - 1, size / 2 + ((p + 0.5) * u - size / 2) * z - 0.5));
       return { x: at(a, w), y: at(b, h), area };
     });
     const f = fit(Y, place(1).slice(0, cfg.voters), u, fnum);
     if (!best || f.score > best.f.score) best = { f, place };
   }
-  const { f, place } = best, all = map.map(([, , area]) => ({ area }));
+  const { f, place } = best, all = DUST.map(([, , area]) => ({ area }));
   // Blotchy grain can look like dust anywhere. If the map fits nearly as well back to front, it isn't dust.
   let fluke = 0;
   if (f.score >= cfg.evidence && f.score < 150) for (const [mx, my] of [[1, 0], [0, 1], [1, 1]]) {
-    const wrong = map.slice(0, cfg.voters).map(([x, y, a]) => [mx ? REF - 1 - x : x, my ? REF / ASPECT - 1 - y : y, a]);
+    const wrong = DUST.slice(0, cfg.voters).map(([x, y, a]) => [mx ? REF - 1 - x : x, my ? REF / ASPECT - 1 - y : y, a]);
     fluke = Math.max(fluke, fit(Y, place(1, wrong), u, fnum).score);
   }
   if (f.score < Math.max(cfg.evidence, 1.3 * fluke) || f.votes < 2) { all.forEach(s => { s.why = 'dust not showing in this photo'; }); return { all, u: full, shadow: null, fnum }; }
@@ -953,8 +983,8 @@ function detect(img, map) {
 }
 
 /** bytes in -> { bytes, spots, skipped? }. With nothing to repair, returns the input itself. */
-function clean(bytes, map = DUST) {
-  const img = J.decode(bytes), found = detect(img, map), fixed = [], { shadow, all, u } = found;
+function clean(bytes) {
+  const img = J.decode(bytes), found = detect(img), fixed = [], { shadow, all, u } = found;
   const done = (s, how) => { s.fixed = how; delete s.why; fixed.push(s); return true; };
   // Between, say, a cloud bank and the horizon the light can't be modelled, but a patch from the
   // same height may match it closely. Only for something of just the right size and darkness.

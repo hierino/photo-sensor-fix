@@ -1,19 +1,19 @@
-/* node test.js   (uses generated pictures only) */
+/* node test.js   (uses generated pictures only; tests run side by side, one per processor core) */
 'use strict';
-const assert = require('assert'), J = require('./jpeg.js'), Dust = require('./dust.js');
+const assert = require('assert'), os = require('os'), { Worker, isMainThread, parentPort } = require('worker_threads'), J = require('./jpeg.js'), Dust = require('./dust.js');
 const W = 1620, H = 1080;
 let seed = 1;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-/** Build a 4:2:0 JPEG from luma(x,y); `extra` = more header segments, `tail` = bytes after the image. */
-function make(luma, extra = [], tail = []) {
-  const q = new Uint16Array(64).fill(2), planes = [new J.Plane(1, 2, 2, 0), new J.Plane(2, 1, 1, 0), new J.Plane(3, 1, 1, 0)];
+/** Build a JPEG, 4:2:0 unless `detail` says otherwise, from luma(x,y); `extra` = more header segments, `tail` = bytes after the image. */
+function make(luma, extra = [], tail = [], detail = [2, 1, 1]) {
+  const q = new Uint16Array(64).fill(2), planes = detail.map((n, i) => new J.Plane(i + 1, n, n, 0));
   const img = { bytes: Uint8Array.from(tail), tail: 0, width: W, height: H, hmax: 2, vmax: 2, mcux: Math.ceil(W / 16), mcuy: Math.ceil(H / 16), planes };
   img.segments = [...extra, Uint8Array.from([0xFF, 0xDB, 0, 67, 0, ...q]), null];
   for (const p of planes) { p.alloc(img); p.q = q; }
-  const d = new Float32Array(W * H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) d[y * W + x] = Math.max(0, Math.min(255, luma(x, y))) - 128;
-  planes[0].applyDelta(0, 0, W, H, d);
+  const { w, ht, sx, sy } = planes[0], d = new Float32Array(w * ht);
+  for (let y = 0; y < ht; y++) for (let x = 0; x < w; x++) d[y * w + x] = Math.max(0, Math.min(255, luma(x * sx, y * sy))) - 128;
+  planes[0].applyDelta(0, 0, w, ht, d);
   return J.encode(img);
 }
 /** Light let through at (x,y) at f/N: a speck hides the part of the cone of light (radius 83/N px there) that it overlaps. */
@@ -32,7 +32,7 @@ const dust = (N, stretch = 1) => {
 };
 const sky = (x, y) => 120 + y / 12 + (rnd() - .5) * 3;
 const lum = b => J.decode(b).planes[0].read(0, 0, W, H);
-const test = (name, f) => { f(); console.log('ok  ' + name); };
+const tests = [], test = (name, run) => tests.push({ name, run });
 
 test('re-encoding is lossless', () => {
   const a = make(sky), b = J.encode(J.decode(a));
@@ -94,8 +94,11 @@ test('previews embedded after the image stay reachable', () => {
   assert.strictEqual(out.readUInt32BE(at + 4), out.length - 4);
   assert.deepStrictEqual([...out.subarray(base + out.readUInt32BE(at + 24))], preview);
 });
+test('a photo that stores brightness coarser than colour is left alone', () => {
+  const s = make(sky, [], [], [1, 2, 2]); assert.strictEqual(Dust.clean(s).bytes, s);
+});
 test('damaged files are refused, not half-saved', () => { const s = make(sky); assert.throws(() => Dust.clean(s.slice(0, s.length >> 1))); assert.throws(() => Dust.clean(Uint8Array.from([1, 2, 3]))); });
-(async () => {                                              // a zip as other programs write them: deflated, folders, clutter
+test('zips are read and written faithfully', async () => {   // a zip as other programs write them: deflated, folders, clutter
   const Zip = require('./zip.js'), zlib = require('zlib');
   const photo = Buffer.from(make(sky)), read = async () => new Blob([photo]), when = +new Date(2024, 4, 6, 7, 8, 10);
   const plain = Buffer.from(await (await Zip.pack([{ path: 'a/é.jpg', time: when, read }, { path: '__MACOSX/a/._é.jpg', time: when, read }, { path: '../../b.jpg', time: when, read }])).arrayBuffer());
@@ -109,19 +112,17 @@ test('damaged files are refused, not half-saved', () => { const s = make(sky); a
   await assert.rejects(Zip.open(deflated(body)), /damaged/);
   await assert.rejects(Zip.open({ ...e, locked: true }), /password/);
   await assert.rejects(Zip.list(new Blob([plain.subarray(0, plain.length >> 1)])), /not a zip/);
-  console.log('ok  zips are read and written faithfully');
-})().catch(e => { console.error('FAILED  zips are read and written faithfully\n', e); process.exitCode = 1; });
-(async () => {                                              // checksums at every length, since they are worked out 8 bytes at a time
+});
+test('zip checksums are right', async () => {                // at every length, since they are worked out 8 bytes at a time
   const Zip = require('./zip.js');
   for (const n of [0, 1, 7, 8, 9, 1000, 65537]) {
     const b = Buffer.from(Uint8Array.from({ length: n }, () => rnd() * 256)), [e] = await Zip.list(await Zip.pack([{ path: 'x.jpg', time: 0, read: async () => new Blob([b]) }]));
     let c = -1; for (const v of b) { c ^= v; for (let k = 0; k < 8; k++) c = c & 1 ? c >>> 1 ^ 0xEDB88320 : c >>> 1; }
     assert.strictEqual(e.crc, ~c >>> 0);
   }
-  console.log('ok  zip checksums are right');
-})().catch(e => { console.error('FAILED  zip checksums are right\n', e); process.exitCode = 1; });
+});
 test('a folder comes out the same one at a time or several at once, and nothing is overwritten', () => {
-  const fs = require('fs'), path = require('path'), { spawnSync } = require('child_process'), dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'dust-'));
+  const fs = require('fs'), path = require('path'), { spawnSync } = require('child_process'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dust-'));
   try {
     const shade = dust(16), dusty = make((x, y) => sky(x, y) * shade(x, y)), clean = make(sky), at = f => path.join(dir, f), run = (...a) => spawnSync(process.execPath, [path.join(__dirname, 'clean.js'), ...a], { encoding: 'utf8' });
     fs.mkdirSync(at('in/sub'), { recursive: true });
@@ -132,5 +133,32 @@ test('a folder comes out the same one at a time or several at once, and nothing 
     for (const f of ['1.jpg', '2.jpg', 'sub/1.jpg']) assert(fs.readFileSync(at('many/' + f)).equals(fs.readFileSync(at('one/' + f))));
     assert(fs.readFileSync(at('many/1.jpg')).equals(Buffer.from(Dust.clean(dusty).bytes))); assert(!fs.existsSync(at('many/3.jpg')));
     assert.match(run(at('in/1.jpg'), '-o', at('in')).stderr, /would overwrite/); assert(fs.readFileSync(at('in/1.jpg')).equals(Buffer.from(dusty)));
+    // the folder one is in, with a link that leads nowhere and a hidden file
+    fs.mkdirSync(at('here')); fs.writeFileSync(at('here/1.jpg'), clean); fs.writeFileSync(at('here/._1.jpg'), 'x'); fs.symlinkSync(at('gone.jpg'), at('here/2.jpg'), 'junction');   // (a kind Windows allows everyone)
+    assert.match(spawnSync(process.execPath, [path.join(__dirname, 'clean.js'), '.'], { cwd: at('here'), encoding: 'utf8' }).stdout, /2 photos, 0 cleaned, 1 unchanged, 1 failed/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+/* Every test starts from the same seed, so which thread runs it makes no difference. */
+if (!isMainThread) parentPort.on('message', async i => {
+  let error = null;
+  seed = 1;
+  try { await tests[i].run(); } catch (e) { error = e.stack; }
+  parentPort.postMessage({ i, error });
+});
+else {
+  const results = []; let next = 0, shown = 0;
+  for (let k = 0; k < Math.min(tests.length, os.availableParallelism?.() ?? os.cpus().length); k++) {
+    const w = new Worker(__filename), give = () => next < tests.length ? w.postMessage(next++) : w.terminate();
+    w.on('message', ({ i, error }) => {
+      results[i] = { error };
+      for (; results[shown]; shown++) {                    // in order
+        if (results[shown].error) { process.exitCode = 1; console.error(`FAILED  ${tests[shown].name}\n${results[shown].error}`); }
+        else console.log('ok  ' + tests[shown].name);
+      }
+      give();
+    });
+    give();
+  }
+  process.on('exit', () => { if (shown < tests.length) { process.exitCode = 1; console.error(`Only ${shown} of ${tests.length} tests finished`); } });
+}

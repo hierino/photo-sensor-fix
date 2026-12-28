@@ -427,7 +427,6 @@ $('list').onkeydown = e => {
 /* Time left, from how fast this batch has gone so far. Said only once it is worth something. */
 let run = null;
 function timeLeft(done, all) {
-  if (done === all) { run = null; return ''; }
   run ??= { from: performance.now(), done };
   const n = done - run.done, left = (performance.now() - run.from) / n * (all - done) / 60000;
   return n < Math.max(3, limit * 2) || left < .5 ? '' : left < 1.5 ? ', about a minute left' : left < 90 ? `, about ${Math.round(left)} min left` : `, about ${Math.round(left / 60)} hours left`;

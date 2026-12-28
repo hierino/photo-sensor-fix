@@ -45,14 +45,14 @@ async function main() {
     console.log('Usage: node clean.js <folder or photos...> [-o output-folder] [-j photos-at-once]');
     process.exit(1);
   }
-  const isDir = p => fs.statSync(p).isDirectory();
+  const isDir = p => !!fs.statSync(p, { throwIfNoEntry: false })?.isDirectory();   // a broken link is no folder
   for (const a of args) if (!fs.existsSync(a)) { console.error(`Not found: ${a}`); process.exit(1); }
   out = path.resolve(out || path.join(isDir(args[0]) ? args[0] : path.dirname(args[0]), 'cleaned'));
 
   const jobs = [], ignored = [];
   (function walk(list, base) {
     for (const p of list) {
-      if (path.resolve(p) === out || path.basename(p).startsWith('.')) continue;
+      if (path.resolve(p) === out || (base && path.basename(p).startsWith('.'))) continue;   // hidden, unless asked for by name ("." too)
       if (isDir(p)) walk(fs.readdirSync(p).sort().map(f => path.join(p, f)), base || p);
       else if (/\.jpe?g$/i.test(p)) jobs.push([p, path.join(out, base ? path.relative(base, p) : path.basename(p))]);
       else ignored.push(p);
