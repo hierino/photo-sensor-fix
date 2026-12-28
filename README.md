@@ -22,6 +22,8 @@ node clean.js path/to/photos
 
 Cleaned copies go to `path/to/photos/cleaned`, or wherever `-o other-folder` says. Originals are never modified. Several photos are cleaned at once, as many as the processor and memory comfortably allow; `-j 4` sets the number yourself, and `-j 1` does one at a time.
 
+**On an iPhone:** open the hosted page in Safari, then **Share > Add to Home Screen**. iOS reads some settings only at that moment, so if the top of the app ever sits oddly under the clock, delete the icon and add it again.
+
 ## Hosting the page
 
 The page is plain files with no server side, so any static host works. With GitHub Pages: **Settings > Pages > Deploy from a branch**, pick the branch and `/ (root)`. Pages needs a public repository or a paid GitHub plan. Whoever has the address can open the tool, but photos stay on the device that opens it.
