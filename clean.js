@@ -1,46 +1,83 @@
 #!/usr/bin/env node
 /*
- * Clean a whole folder:   node clean.js <folder or photos...> [-o output-folder]
+ * Clean a whole folder:   node clean.js <folder or photos...> [-o output-folder] [-j photos-at-once]
  * Originals are never modified. Results go to <folder>/cleaned unless -o says otherwise.
  */
 'use strict';
-const fs = require('fs'), path = require('path');
+const fs = require('fs'), path = require('path'), os = require('os');
+const { Worker, isMainThread, parentPort } = require('worker_threads');
 const Dust = require('./dust.js');
 
-const args = process.argv.slice(2), oi = args.indexOf('-o');
-let out = oi >= 0 ? args.splice(oi, 2)[1] : null;
-if (!args.length || (oi >= 0 && !out)) {
-  console.log('Usage: node clean.js <folder or photos...> [-o output-folder]');
-  process.exit(1);
+/* One photo: read, clean, write. */
+function clean([src, dst]) {
+  const input = fs.readFileSync(src), r = Dust.clean(input), st = fs.statSync(src);
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.writeFileSync(dst, r.bytes);
+  fs.utimesSync(dst, st.atime, st.mtime);
+  return { spots: r.spots.length, skipped: r.skipped };
 }
-const isDir = p => fs.statSync(p).isDirectory();
-for (const a of args) if (!fs.existsSync(a)) { console.error(`Not found: ${a}`); process.exit(1); }
-out = path.resolve(out || path.join(isDir(args[0]) ? args[0] : path.dirname(args[0]), 'cleaned'));
+const attempt = job => { try { return clean(job); } catch (e) { return { error: e.message }; } };
 
-const jobs = [], ignored = [];
-(function walk(list, base) {
-  for (const p of list) {
-    if (path.resolve(p) === out || path.basename(p).startsWith('.')) continue;
-    if (isDir(p)) walk(fs.readdirSync(p).sort().map(f => path.join(p, f)), base || p);
-    else if (/\.jpe?g$/i.test(p)) jobs.push([p, path.join(out, base ? path.relative(base, p) : path.basename(p))]);
-    else ignored.push(p);
+/* Several at once, each in its own thread. A photo that runs out of memory is
+   tried again at the end, when it has the machine to itself. */
+async function all(jobs, threads, report) {
+  const results = [], again = []; let next = 0, shown = 0;
+  const done = (i, r) => { results[i] = r; while (results[shown]) { report(jobs[shown], results[shown]); delete results[shown++]; } };   // in order
+  const work = () => new Promise(end => {
+    if (next >= jobs.length) return end();
+    const w = new Worker(__filename); let i;
+    const give = () => { if (next < jobs.length) { i = next++; w.postMessage(jobs[i]); } else { i = -1; w.terminate(); } };
+    w.on('message', r => { if (/memory|allocation/i.test(r.error)) again.push(i); else done(i, r); give(); });
+    w.on('error', () => {});
+    w.on('exit', () => { if (i >= 0) again.push(i); end(); });
+    give();
+  });
+  if (threads > 1) await Promise.all(Array.from({ length: threads }, work));
+  for (; next < jobs.length; next++) again.push(next);       // one thread asked for, or every thread died
+  for (const i of again.sort((a, b) => a - b)) done(i, attempt(jobs[i]));
+}
+
+async function main() {
+  const args = process.argv.slice(2), oi = args.indexOf('-o');
+  let out = oi >= 0 ? args.splice(oi, 2)[1] : null;
+  const ji = args.indexOf('-j'), asked = ji >= 0 ? +args.splice(ji, 2)[1] : 0;
+  if (!args.length || (oi >= 0 && !out) || (ji >= 0 && !(asked >= 1))) {
+    console.log('Usage: node clean.js <folder or photos...> [-o output-folder] [-j photos-at-once]');
+    process.exit(1);
   }
-})(args, null);
+  const isDir = p => fs.statSync(p).isDirectory();
+  for (const a of args) if (!fs.existsSync(a)) { console.error(`Not found: ${a}`); process.exit(1); }
+  out = path.resolve(out || path.join(isDir(args[0]) ? args[0] : path.dirname(args[0]), 'cleaned'));
 
-let fixed = 0, failed = 0;
-const written = new Set();
-for (const [src, dst] of jobs) {
-  try {
-    if (path.resolve(src) === dst || written.has(dst)) throw new Error('would overwrite another photo; use a different -o folder');
-    const input = fs.readFileSync(src), r = Dust.clean(input), st = fs.statSync(src);
-    fs.mkdirSync(path.dirname(dst), { recursive: true });
-    fs.writeFileSync(dst, r.bytes);
-    fs.utimesSync(dst, st.atime, st.mtime);
-    written.add(dst);
-    if (r.spots.length) fixed++;
-    console.log(`${src}: ${r.skipped ? 'copied unchanged, ' + r.skipped : r.spots.length ? r.spots.length + ' spots removed' : 'no visible dust, copied unchanged'}`);
-  } catch (e) { failed++; console.error(`${src}: NOT cleaned, ${e.message}`); }
+  const jobs = [], ignored = [];
+  (function walk(list, base) {
+    for (const p of list) {
+      if (path.resolve(p) === out || path.basename(p).startsWith('.')) continue;
+      if (isDir(p)) walk(fs.readdirSync(p).sort().map(f => path.join(p, f)), base || p);
+      else if (/\.jpe?g$/i.test(p)) jobs.push([p, path.join(out, base ? path.relative(base, p) : path.basename(p))]);
+      else ignored.push(p);
+    }
+  })(args, null);
+
+  let fixed = 0, failed = 0;
+  const report = ([src], r) => {
+    if (r.error) { failed++; return console.error(`${src}: NOT cleaned, ${r.error}`); }
+    if (r.spots) fixed++;
+    console.log(`${src}: ${r.skipped ? 'copied unchanged, ' + r.skipped : r.spots ? r.spots + ' spots removed' : 'no visible dust, copied unchanged'}`);
+  };
+  /* A photo never overwrites another, nor itself. */
+  const taken = new Set(), todo = jobs.filter(job => {
+    const [src, dst] = job, clash = path.resolve(src) === dst || taken.has(dst);
+    taken.add(dst);
+    if (clash) report(job, { error: 'would overwrite another photo; use a different -o folder' });
+    return !clash;
+  });
+  /* One core is left for everything else, and each photo needs about ROOM of memory. */
+  const ROOM = 700e6, cores = os.availableParallelism?.() ?? os.cpus().length;
+  const threads = Math.min(todo.length, Math.floor(asked) || Math.max(1, Math.min(16, cores - 1, Math.floor(os.totalmem() / 2 / ROOM))));
+  await all(todo, threads, report);
+  console.log(`\n${jobs.length} photos, ${fixed} cleaned, ${jobs.length - fixed - failed} unchanged, ${failed} failed -> ${out}`);
+  if (ignored.length) console.log(`${ignored.length} other files ignored (only JPEGs are handled).`);
+  process.exitCode = failed ? 1 : 0;
 }
-console.log(`\n${jobs.length} photos, ${fixed} cleaned, ${jobs.length - fixed - failed} unchanged, ${failed} failed -> ${out}`);
-if (ignored.length) console.log(`${ignored.length} other files ignored (only JPEGs are handled).`);
-process.exitCode = failed ? 1 : 0;
+if (isMainThread) main(); else parentPort.on('message', job => parentPort.postMessage(attempt(job)));

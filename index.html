@@ -108,6 +108,7 @@ progress::-webkit-progress-bar{background:var(--fill)}progress::-webkit-progress
 #all:disabled{opacity:1;background:light-dark(#d5d5db,#3a3a3d);color:light-dark(#55555b,#b4b4ba);box-shadow:none}
 
 #list{grid-area:list;list-style:none;margin:0;overflow:auto;overscroll-behavior:contain;background:var(--cell);padding:4px calc(8px + var(--right)) calc(76px + var(--bottom)) calc(8px + var(--left));--fade:linear-gradient(#000 calc(100% - 84px - var(--bottom)),#0000 calc(100% - 30px - var(--bottom)));-webkit-mask-image:var(--fade);mask-image:var(--fade)}
+#list li{content-visibility:auto;contain-intrinsic-size:auto 52px}
 .pick{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:center;gap:0 10px;width:100%;min-height:52px;padding:6px 10px;border-radius:12px;text-align:left}
 .pick b{font-weight:400}
 .pick small{font-size:.8125rem;line-height:1.125rem;color:var(--label-2)}
@@ -243,6 +244,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
   <label class="item"><span>Save Only Changed Photos<small>Leaves out photos with no visible dust.</small></span><input type="checkbox" role="switch" id="only"></label>
   <label class="item" id="fastBox"><span>Full Speed<small id="fastText"></small></span><input type="checkbox" role="switch" id="fast"></label>
   <hr>
+  <button class="item" id="drop1">Remove This Photo</button>
   <button class="item red" id="clear">Remove All Photos…</button>
 </div>
 <dialog id="sure" aria-labelledby="sureHead" aria-describedby="sureText">
@@ -299,6 +301,8 @@ const speed = () => { limit = !$('fastBox').hidden && $('fast').checked ? FULL :
 $('fast').onchange = () => { speed(); try { localStorage.setItem('full-speed', $('fast').checked ? '1' : '0'); } catch {} pump(); };
 speed();
 function stop(w) { w.terminate(); spawned--; }
+/* Nobody wants these results any more. */
+function stopAll() { for (const it of waiting.values()) stop(it.worker); waiting.clear(); while (idle.length) stop(idle.pop()); }
 function goInline() { inline = true; $('fastBox').hidden = true; }
 /* A worker could not load, or ran out of memory: carry on with fewer at once, and try that photo again. */
 function trouble(it) {
@@ -330,7 +334,7 @@ function pump() {
   while (queue.length && !inline && waiting.size < limit) {
     const w = idle.pop() || spawn();
     if (!w) break;
-    const it = w.job = queue.shift(); it.limit = limit; waiting.set(it.id, it); w.postMessage({ id: it.id, file: it.file, entry: it.entry }); working(it);
+    const it = w.job = queue.shift(); it.worker = w; it.limit = limit; waiting.set(it.id, it); w.postMessage({ id: it.id, file: it.file, entry: it.entry }); working(it);
   }
   if (!queue.length) while (idle.length) stop(idle.pop());
   if (inline && queue.length && !inlineBusy) {
@@ -350,8 +354,9 @@ const working = it => { it.working = true; if (items.includes(it)) row(it); };
 /* The original photo. One inside a zip is unpacked when needed and not kept, so big zips stay cheap. */
 const source = async it => it.file || new File([await Zip.open(it.entry)], base(it.path), { type: 'image/jpeg', lastModified: it.time });
 let nextId = 1;
+const known = new Set(), key = it => [it.path, it.size, it.time, it.entry?.crc].join('|');   // the same photo added twice is cleaned once
 async function add(files) {
-  const found = [], bad = [];
+  const found = [], bad = []; let twice = 0;
   for (const { file, path } of files) {
     if (!/\.zip$/i.test(path)) found.push({ file, path, time: file.lastModified, size: file.size });
     else try {
@@ -363,9 +368,11 @@ async function add(files) {
   }
   for (const it of found) {
     if (!/\.jpe?g$/i.test(it.path) && it.file?.type !== 'image/jpeg') { if (!base(it.path).startsWith('.')) ignored++; continue; }
-    it.id = nextId++; items.push(it); queue.push(it); row(it);
+    if (known.has(key(it))) { twice++; continue; }
+    known.add(key(it)); it.id = nextId++; items.push(it); queue.push(it); row(it);
   }
   if (!items.length && ignored) { bad.push(`${ignored} file${ignored > 1 ? 's' : ''} ignored. Only JPEG photos can be cleaned.`); ignored = 0; }
+  if (twice) bad.push(twice === 1 ? '1 photo was already in the list.' : `${twice} photos were already in the list.`);
   say(bad.join(' ')); screen(); status(); pump();
 }
 function finish(it, r) {
@@ -417,17 +424,45 @@ $('list').onkeydown = e => {
   if (!way || !li?.[way]) return;
   e.preventDefault(); li[way].firstChild.focus(); li[way].firstChild.click();
 };
+/* Time left, from how fast this batch has gone so far. Said only once it is worth something. */
+let run = null;
+function timeLeft(done, all) {
+  if (done === all) { run = null; return ''; }
+  run ??= { from: performance.now(), done };
+  const n = done - run.done, left = (performance.now() - run.from) / n * (all - done) / 60000;
+  return n < Math.max(3, limit * 2) || left < .5 ? '' : left < 1.5 ? ', about a minute left' : left < 90 ? `, about ${Math.round(left)} min left` : `, about ${Math.round(left / 60)} hours left`;
+}
 function status() {
-  const done = items.filter(i => i.done), hit = done.filter(i => i.out).length, busy = done.length < items.length;
-  $('sum').textContent = busy ? `Checking ${done.length + 1} of ${items.length}` : `${hit} of ${items.length} photo${items.length === 1 ? '' : 's'} cleaned`;
-  $('note').hidden = !ignored; $('note').textContent = `${ignored} other file${ignored > 1 ? 's' : ''} ignored, only JPEGs work`;
+  const done = items.filter(i => i.done), hit = done.filter(i => i.out).length, busy = done.length < items.length, failed = done.filter(i => i.error).length;
+  $('sum').setAttribute('aria-live', busy ? 'off' : 'polite');  // a screen reader hears the result, not every photo
+  awake(busy);
+  $('sum').textContent = busy ? `Checking ${done.length + 1} of ${items.length}${timeLeft(done.length, items.length)}` : `${hit} of ${items.length} photo${items.length === 1 ? '' : 's'} cleaned`;
+  if (!busy) run = null;
+  $('note').textContent = [failed && `${failed} could not be cleaned`, ignored && `${ignored} other file${ignored > 1 ? 's' : ''} ignored, only JPEGs work`].filter(Boolean).join('. ');
+  $('note').hidden = !$('note').textContent;
   $('prog').max = items.length || 1; $('prog').value = done.length; $('prog').hidden = !busy;
-  $('all').disabled = busy || !pickable().length;
-  $('wait').textContent = busy ? 'The first photo appears here once it is checked' : 'None of these photos could be cleaned. The list says why.';
+  $('all').disabled = busy || packing || !pickable().length;
+  $('wait').textContent = busy ? 'The first photo appears here once it is checked' : done.every(i => i.error) ? 'None of these photos could be cleaned. The list says why.' : 'Choose a photo from the list';
   $('idle').firstChild.hidden = !busy;
   saveLabel();
   tools();
 }
+
+/* Keep the screen on while photos are being checked: a phone that sleeps stops working on them. */
+let lock = null, wanted = false;
+async function awake(on) {
+  wanted = on;
+  try {
+    if (on && !lock && document.visibilityState === 'visible') {
+      lock = 'asking'; lock = await navigator.wakeLock.request('screen');
+      lock.addEventListener('release', () => { lock = null; });
+    }
+    if (!wanted && lock?.release) lock.release();
+  } catch { lock = null; }
+}
+document.addEventListener('visibilitychange', () => { if (wanted) awake(true); });
+/* Closing the page would lose work: ask first. */
+addEventListener('beforeunload', e => { if (items.some(i => !i.done || (i.out && !i.saved))) e.preventDefault(); });
 
 /* ---- viewer ---- */
 async function orientation(file) {
@@ -443,11 +478,14 @@ async function orientation(file) {
 }
 async function show(it) {
   current = it;
-  const file = await source(it), o = await orientation(file);
+  let file, o;
+  try { file = await source(it); o = await orientation(file); }
+  catch { if (current === it) { blank(); say(`${base(it.path)} cannot be opened any more. It may have been moved or deleted.`); } return; }
   if (current !== it) return;
   urls.forEach(u => URL.revokeObjectURL(u));
-  urls = [URL.createObjectURL(file), URL.createObjectURL(it.out || file)];
-  $('before').src = urls[0]; $('after').src = urls[1];
+  urls = [it.out || file, ...it.out ? [file] : []].map(f => URL.createObjectURL(f));
+  $('after').src = urls[0];
+  if (it.out) $('before').src = urls[1]; else $('before').removeAttribute('src');               // nothing to compare: hold one picture in memory, not two
   const turn = { 3: (x, y) => [1 - x, 1 - y], 6: (x, y) => [1 - y, x], 8: (x, y) => [y, 1 - x] }[o] || ((x, y) => [x, y]);
   it.aspect = o === 6 || o === 8 ? it.h / it.w : it.w / it.h;
   rings = it.spots.map(s => {
@@ -457,14 +495,23 @@ async function show(it) {
   at = -1;
   $('pic').hidden = false; $('idle').hidden = true; cancelAnimationFrame(tween);
   $('now').textContent = base(it.path); $('now').title = it.path; $('res').textContent = result(it);
-  items.forEach(i => i.li.firstChild.setAttribute('aria-current', i === it));
+  $('list').querySelector('[aria-current=true]')?.setAttribute('aria-current', false); it.li.firstChild.setAttribute('aria-current', true);
   it.li.scrollIntoView({ block: 'nearest' });
   original(false); fit(); look(null, false);
+}
+/* No photo on show. */
+function blank() {
+  current = null; cancelAnimationFrame(tween);
+  if (box) { rings = []; at = -1; cam = { k: 1, x: 0, y: 0 }; draw(); }
+  urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
+  for (const id of ['before', 'after']) $(id).removeAttribute('src');
+  $('pic').hidden = true; $('idle').hidden = false; $('now').textContent = $('res').textContent = '';
+  tools();
 }
 /* Which controls make sense for the photo on show. */
 function tools() {
   $('orig').disabled = $('clean').disabled = $('marks').disabled = !current?.out;
-  $('near').disabled = $('one').disabled = !current;
+  $('near').disabled = $('one').disabled = $('drop1').disabled = !current;
   const far = cam.k > 1;
   $('near').firstChild.innerHTML = `<use href="#i-zoom-${far ? 'out' : 'in'}"/>`; $('near').lastChild.textContent = far ? 'Zoom Out' : 'Zoom In';
   $('view').classList.toggle('zoom', far);
@@ -529,7 +576,7 @@ function look(p, smooth = true, k = TAP) {
 /* Zoom about a spot on the screen, which stays where it is. */
 const zoomAt = (from, k, a, b = a) => move({ k, x: b[0] - (a[0] - from.x) * k / from.k, y: b[1] - (a[1] - from.y) * k / from.k }, false);
 function visit(i, smooth) {
-  const r = rings[at = (i + rings.length) % rings.length], px = $('before').naturalWidth || current.w;
+  const r = rings[at = (i + rings.length) % rings.length], px = $('after').naturalWidth || current.w;
   /* Close enough that the repair is easy to see, without blowing pixels up into blocks. */
   look([r.x, r.y], smooth, clamp(Math.min(.11 * Math.min(box.all, box.H) / (r.r * box.w), 3 * px / box.w), TAP, MOST));
 }
@@ -566,9 +613,8 @@ const down = new Map();
 let g = null, held = 0, peek = false, tapped = 0;
 const spot = e => { const r = $('view').getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 const release = () => { clearTimeout(held); if (peek) { peek = false; original(false); } };
-function neighbour(way) {
-  for (let i = items.indexOf(current) + way; items[i]; i += way) if (items[i].done && !items[i].error) return show(items[i]);
-}
+const beside = way => { for (let i = items.indexOf(current) + way; items[i]; i += way) if (items[i].done && !items[i].error) return items[i]; };
+function neighbour(way) { const it = beside(way); if (it) show(it); }
 function begin(moved, pinched = down.size > 1) {                                      // from here on, measured from where the fingers are now
   const p = [...down.values()];
   g = { from: cam, p, moved, pinched, gap: p[1] && Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) };
@@ -620,6 +666,7 @@ $('view').oncontextmenu = e => { if (down.size) e.preventDefault(); };
 const sizer = new ResizeObserver(() => { if (!current || !box || !$('view').clientWidth) return; cancelAnimationFrame(tween); fit(); if (at >= 0) visit(at, false); else look(null, false); }); sizer.observe($('view'));
 
 /* ---- saving ---- */
+let packing = false;
 function pickable() { return items.filter(i => i.done && !i.error && (i.out || !$('only').checked)); }
 const say = t => { $('text').textContent = t; $('msg').hidden = !t; };
 $('hush').onclick = () => say('');
@@ -637,14 +684,20 @@ async function save(filename, data) {
   }
 }
 const base = p => p.split('/').pop();
-$('one').onclick = () => { say(''); if (toPhotos) share([current]); else (async it => save(base(it.path), it.out || await source(it)))(current); };
+const gone = 'A photo cannot be opened any more. It may have been moved or deleted.';
+async function saveOne(it) {
+  let data;
+  try { data = it.out || await source(it); } catch { return say(gone); }
+  if (await save(base(it.path), data)) it.saved = true;
+}
+$('one').onclick = () => { say(''); if (toPhotos) share([current]); else saveOne(current); };
 
 /* Phones: hand over up to 20 at a time, since each hand-over needs its own tap and memory. */
 const BATCH = 20, unsaved = () => pickable().filter(i => !i.saved);
 /* The button says how many photos it will save. */
 function saveLabel() {
   const ready = pickable().length, left = unsaved().length, n = Math.min(BATCH, left || ready), photos = c => `${c} Photo${c === 1 ? '' : 's'}`;
-  $('all').textContent = items.some(i => !i.done) ? 'Save All' : !ready ? 'Nothing to Save' : !toPhotos ? `Save ${photos(ready)}`
+  if (!packing) $('all').textContent = items.some(i => !i.done) ? 'Save All' : !ready ? 'Nothing to Save' : !toPhotos ? `Save ${photos(ready)}`
     : left > BATCH || (left && left < ready) ? `Save Next ${n} (${left} Left)` : left ? `Save ${photos(left)}` : 'Save Again';
 }
 async function share(list) {
@@ -661,17 +714,26 @@ $('all').onclick = async () => {
     if (!unsaved().length) pickable().forEach(i => i.saved = false);
     return share(unsaved().slice(0, BATCH));
   }
-  const list = pickable().map(i => ({ path: i.path, time: i.time, size: (i.out || i).size, read: async () => i.out || source(i) }));
+  const ready = pickable(); let read = 0, lost = false;
   say('');
-  if (list.length === 1) return save(base(list[0].path), await list[0].read());
+  if (ready.length === 1) return saveOne(ready[0]);
+  const list = ready.map(it => ({ it, path: it.path, time: it.time, size: (it.out || it).size, read: async () => {
+    $('all').textContent = `Packing ${++read} of ${ready.length}`;
+    if (it.out) return it.out;
+    try { const f = await source(it); await f.slice(0, 1).arrayBuffer(); return f; } catch (e) { lost = true; throw e; }
+  } }));
   const used = new Set();
   for (const f of list) { let p = f.path, n = 2; while (used.has(p.toLowerCase())) p = f.path.replace(/(\.\w+)?$/, ` (${n++})$1`); used.add(p.toLowerCase()); f.path = p; }
   const packs = [[]]; let size = 0;
   for (const f of list) { if (size + f.size > 1.5e9) { packs.push([]); size = 0; } packs.at(-1).push(f); size += f.size; }
-  $('all').disabled = true; $('all').textContent = 'Packing\u2026';
-  try { for (const [i, p] of packs.entries()) if (!await save(`cleaned-photos${packs.length > 1 ? '-' + (i + 1) : ''}.zip`, await Zip.pack(p))) break; }
-  catch { say('Not enough memory to pack these together. Save them in smaller batches.'); }
-  status();
+  packing = $('all').disabled = true;
+  try {
+    for (const [i, p] of packs.entries()) {
+      if (!await save(`cleaned-photos${packs.length > 1 ? '-' + (i + 1) : ''}.zip`, await Zip.pack(p))) break;
+      for (const f of p) f.it.saved = true;
+    }
+  } catch { say(lost ? gone : 'Not enough memory to pack these together. Save them in smaller batches.'); }
+  packing = false; status();
 };
 
 /* ---- input ---- */
@@ -690,15 +752,23 @@ for (const [id, by] of [['adds', 'more'], ['opts', 'set']]) $(id).addEventListen
 $('clear').onclick = () => { shut('opts'); $('sure').returnValue = 'no'; $('sure').showModal(); };
 $('sure').onclose = () => {
   if ($('sure').returnValue !== 'yes') return;
-  items.length = 0; queue = []; ignored = 0; current = null; browsing = false; $('list').textContent = '';
-  cancelAnimationFrame(tween); if (box) { rings = []; at = -1; cam = { k: 1, x: 0, y: 0 }; draw(); } $('pic').hidden = true; $('idle').hidden = false; $('now').textContent = $('res').textContent = '';
+  items.length = 0; queue = []; ignored = 0; browsing = false; known.clear(); $('list').textContent = ''; stopAll(); blank();
+  say(''); screen(); status();
+};
+/* Leave one photo out, for instance because a repair in it is not wanted. Its file is not touched. */
+$('drop1').onclick = () => {
+  shut('opts');
+  const it = current, next = beside(1) || beside(-1);
+  items.splice(items.indexOf(it), 1); known.delete(key(it)); it.li.remove();
+  if (next) show(next); else blank();
+  if (!items.length) { ignored = 0; browsing = false; }
   say(''); screen(); status();
 };
 async function readEntry(e, out) {
   if (e.isFile) out.push({ file: await new Promise((a, b) => e.file(a, b)), path: e.fullPath.replace(/^\//, '') });
-  else { const r = e.createReader(); for (let l; (l = await new Promise((a, b) => r.readEntries(a, b))).length;) for (const c of l) await readEntry(c, out); }
+  else { const r = e.createReader(); for (let l; (l = await new Promise((a, b) => r.readEntries(a, b))).length;) for (const c of l) await readEntry(c, out).catch(() => {}); }   // one unreadable file does not lose the rest
 }
-addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('over'); });
+addEventListener('dragover', e => { e.preventDefault(); if (e.dataTransfer.types.includes('Files')) document.body.classList.add('over'); });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('over'); });
 addEventListener('drop', async e => {
   e.preventDefault(); document.body.classList.remove('over');

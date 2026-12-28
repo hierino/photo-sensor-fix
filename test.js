@@ -111,3 +111,26 @@ test('damaged files are refused, not half-saved', () => { const s = make(sky); a
   await assert.rejects(Zip.list(new Blob([plain.subarray(0, plain.length >> 1)])), /not a zip/);
   console.log('ok  zips are read and written faithfully');
 })().catch(e => { console.error('FAILED  zips are read and written faithfully\n', e); process.exitCode = 1; });
+(async () => {                                              // checksums at every length, since they are worked out 8 bytes at a time
+  const Zip = require('./zip.js');
+  for (const n of [0, 1, 7, 8, 9, 1000, 65537]) {
+    const b = Buffer.from(Uint8Array.from({ length: n }, () => rnd() * 256)), [e] = await Zip.list(await Zip.pack([{ path: 'x.jpg', time: 0, read: async () => new Blob([b]) }]));
+    let c = -1; for (const v of b) { c ^= v; for (let k = 0; k < 8; k++) c = c & 1 ? c >>> 1 ^ 0xEDB88320 : c >>> 1; }
+    assert.strictEqual(e.crc, ~c >>> 0);
+  }
+  console.log('ok  zip checksums are right');
+})().catch(e => { console.error('FAILED  zip checksums are right\n', e); process.exitCode = 1; });
+test('a folder comes out the same one at a time or several at once, and nothing is overwritten', () => {
+  const fs = require('fs'), path = require('path'), { spawnSync } = require('child_process'), dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'dust-'));
+  try {
+    const shade = dust(16), dusty = make((x, y) => sky(x, y) * shade(x, y)), clean = make(sky), at = f => path.join(dir, f), run = (...a) => spawnSync(process.execPath, [path.join(__dirname, 'clean.js'), ...a], { encoding: 'utf8' });
+    fs.mkdirSync(at('in/sub'), { recursive: true });
+    for (const [f, b] of [['1.jpg', dusty], ['2.jpg', clean], ['3.jpg', dusty.slice(0, 5000)], ['sub/1.jpg', dusty]]) fs.writeFileSync(at('in/' + f), b);
+    const one = run(at('in'), '-o', at('one'), '-j', '1'), many = run(at('in'), '-o', at('many'), '-j', '3');
+    assert.strictEqual(many.stdout.replaceAll(at('many'), ''), one.stdout.replaceAll(at('one'), '')); assert.strictEqual(many.stderr, one.stderr);
+    assert.match(many.stdout, /4 photos, 2 cleaned, 1 unchanged, 1 failed/); assert.strictEqual(many.status, 1);
+    for (const f of ['1.jpg', '2.jpg', 'sub/1.jpg']) assert(fs.readFileSync(at('many/' + f)).equals(fs.readFileSync(at('one/' + f))));
+    assert(fs.readFileSync(at('many/1.jpg')).equals(Buffer.from(Dust.clean(dusty).bytes))); assert(!fs.existsSync(at('many/3.jpg')));
+    assert.match(run(at('in/1.jpg'), '-o', at('in')).stderr, /would overwrite/); assert(fs.readFileSync(at('in/1.jpg')).equals(Buffer.from(dusty)));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -4,8 +4,19 @@
  */
 'use strict';
 const Zip = (() => {
-  const TABLE = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
-  const crc = b => { let c = -1; for (let i = 0; i < b.length; i++) c = TABLE[(c ^ b[i]) & 255] ^ (c >>> 8); return ~c >>> 0; };
+  /* CRC-32, eight bytes at a time: T[k] is what a byte does when k more bytes follow it. */
+  const T = [Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; })];
+  for (let k = 1; k < 8; k++) T[k] = T[k - 1].map(c => c >>> 8 ^ T[0][c & 255]);
+  const [T0, T1, T2, T3, T4, T5, T6, T7] = T;
+  const crc = b => {
+    let c = -1, i = 0;
+    for (const end = b.length - 7; i < end; i += 8) {
+      c ^= b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24;
+      c = T7[c & 255] ^ T6[c >>> 8 & 255] ^ T5[c >>> 16 & 255] ^ T4[c >>> 24] ^ T3[b[i + 4]] ^ T2[b[i + 5]] ^ T1[b[i + 6]] ^ T0[b[i + 7]];
+    }
+    for (; i < b.length; i++) c = T0[(c ^ b[i]) & 255] ^ c >>> 8;
+    return ~c >>> 0;
+  };
   const view = async (file, from, to) => new DataView(await file.slice(from, to).arrayBuffer());
   const big = (v, p) => Number(v.getBigUint64(p, true));
 

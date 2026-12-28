@@ -1,7 +1,10 @@
 {
   "name": "Sensor dust remover",
   "short_name": "Dust remover",
+  "description": "Removes sensor dust spots from photos, on this device.",
+  "id": "./",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#3f8ae6",
   "theme_color": "#3f8ae6",
