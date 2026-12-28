@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-title" content="Dust remover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<!-- The app always fills the whole iPhone screen, notch included, and keeps clear of it itself. Read when the icon is added to the Home Screen. -->
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- Not "black-translucent": with it iOS 26 and later blur the top of the app and leave a gap at the bottom. Read when the icon is added to the Home Screen. -->
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#3f8ae6">
 <style>
 /* Colours, type sizes and control sizes follow apple-design-skill's tokens; each colour is light, then dark. */
@@ -26,7 +26,7 @@
 --segment:light-dark(#fff,#636366);--off:light-dark(#d9d9de,#48484c);--on:light-dark(#34c759,#30d158);
 --glass:light-dark(rgba(250,250,252,.84),rgba(34,34,37,.84));--edge:light-dark(rgba(255,255,255,.8),rgba(255,255,255,.14));
 --solid:light-dark(#f6f6f9,#242427);
---sky:light-dark(#3f8ae6,#0b2650);--band:light-dark(#2f76cc,#1c1c1e);--sky-2:light-dark(#b5dcff,#2f64a3);--on-sky:light-dark(#04142b,#fff);--speck:light-dark(#04142b,#01060f);
+--sky:light-dark(#3f8ae6,#0b2650);--sky-2:light-dark(#b5dcff,#2f64a3);--on-sky:light-dark(#04142b,#fff);--speck:light-dark(#04142b,#01060f);
 --ctl:44px;--ease:cubic-bezier(.32,.72,0,1);
 --top:env(safe-area-inset-top,0px);--right:env(safe-area-inset-right,0px);--bottom:env(safe-area-inset-bottom,0px);--left:env(safe-area-inset-left,0px)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -42,8 +42,11 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
 button:disabled{cursor:default}
 .i{width:1.25em;height:1.25em;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #edges{padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);scroll-margin:var(--top) var(--right) var(--bottom) var(--left)}
-/* On the Home Screen the clock may be white or black: a band of sky behind it suits both. */
-.home body:has(#app:not([hidden]))::before{content:"";position:fixed;z-index:3;inset:0 0 auto;height:var(--top);background:var(--band)}
+/* In a Home Screen app, iOS 26 and later blur the top of the page unless they find a solid bar there, fixed and full
+   width. It also gives the clock its background colour. More than 10px tall, so that the colour is read from here. */
+#strip{display:none;position:fixed;z-index:4;inset:0 0 auto;height:max(11px,var(--top));background-color:var(--sky);pointer-events:none}
+#app:not([hidden])~#strip{background-color:var(--cell)}
+@media(display-mode:standalone){#strip{display:block}}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 /* Over a photo, small grey text needs to be stronger to stay readable. */
 .glass,#bar{--label-2:light-dark(rgba(60,60,67,.92),rgba(235,235,245,.8))}
@@ -180,6 +183,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
 #all{position:static;min-width:max-content;min-height:var(--ctl);margin-left:4px;box-shadow:none;white-space:nowrap}
 #tour{bottom:calc(14px + var(--bottom))}
 #hint{top:calc(72px + var(--top))}
+#app:not([hidden])~#strip{background-color:var(--ground);-webkit-background-clip:text;background-clip:text}
 #msg{top:calc(76px + var(--top))}#app[hidden]~#msg{top:calc(12px + var(--top))}
 }
 @media(min-width:640px) and (max-height:500px){#view{padding:calc(70px + var(--top)) calc(8px + var(--right)) calc(8px + var(--bottom)) 8px}#what{display:none}#tools{margin-left:auto}#bar{padding-left:8px}#app{--side:clamp(190px,(100vw - var(--left) - var(--right))*.27,240px)}#head>div{flex-wrap:wrap}#head>div>div{display:contents}#title{flex:1}#sum{order:1;flex:1 0 100%}#head .tool{min-width:44px;padding-inline:3px}#head{padding-inline:12px 6px}#title{font-size:1.25rem}#list{padding-inline:4px}.pick{grid-template-columns:36px minmax(0,1fr);gap:0 10px;min-height:48px;padding:5px 6px}.tile{width:36px;height:36px}#all{padding-inline:14px}}
@@ -259,6 +263,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
   </div>
 </main>
 
+<div id="strip" aria-hidden="true"></div>
 <div id="adds" class="glass" popover>
   <button class="item" id="addFiles"><svg class="i" aria-hidden="true"><use href="#i-images"/></svg>Photos</button>
   <button class="item" id="addDir"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Folder</button>
@@ -318,7 +323,6 @@ if (!self.claude && 'serviceWorker' in navigator && location.protocol.startsWith
    phone has said before (or the usual size of a notch). */
 const home = navigator.standalone === true, SIDES = ['Top', 'Right', 'Bottom', 'Left'];
 const edges = kind => SIDES.map(k => parseFloat(getComputedStyle($('edges'))[kind + k]) || 0);   // 'padding' is what the phone says, 'scrollMargin' what is used
-document.documentElement.classList.toggle('home', home);
 function settle() {
   if (scrollY || scrollX) scrollTo(0, 0);
   const short = Math.min(screen.width, screen.height), long = Math.max(screen.width, screen.height);
@@ -326,11 +330,10 @@ function settle() {
   let [t, r, b, l] = edges('padding'), notch = 0;
   const upright = innerHeight > innerWidth;
   try { if (upright && t > 24) localStorage.setItem('notch', t); notch = +localStorage.getItem('notch') || 0; } catch {}
-  if (notch || (upright ? innerHeight : innerWidth) > long - 3) {   // the page does reach under the notch
-    notch ||= 59;
-    if (upright) { if (t <= 24) t = notch; r = l = 0; b = Math.max(b, 34); }
-    else { if (t > 24) t = 0; if (r <= 24) r = notch; if (l <= 24) l = notch; b ||= 21; }
-  }
+  const under = (upright ? innerHeight : innerWidth) > long - 3;     // the page reaches under the notch; otherwise iOS keeps it clear, and 0 is right
+  notch ||= 59;
+  if (upright) { if (under && t <= 24) t = notch; r = l = 0; b = Math.max(b, 34); }
+  else { if (t > 24) t = 0; if (under) { if (r <= 24) r = notch; if (l <= 24) l = notch; } b ||= 21; }
   SIDES.forEach((k, i) => document.documentElement.style.setProperty('--' + k.toLowerCase(), [t, r, b, l][i] + 'px'));
 }
 /* The right sizes can arrive a moment after the turn itself. */
@@ -427,7 +430,7 @@ async function add(files) {
   }
   if (!items.length && ignored) { bad.push(`${ignored} file${ignored > 1 ? 's' : ''} ignored. Only JPEG photos can be cleaned.`); ignored = 0; }
   const again = !twice ? '' : twice === 1 ? '1 photo was already in the list.' : `${twice} photos were already in the list.`;
-  if (bad.length) say([...bad, again].join(' ').trim()); else tell(again); screen(); status(); pump();
+  if (bad.length) say([...bad, again].join(' ').trim()); else tell(again); stage(); status(); pump();
 }
 function finish(it, r) {
   if (!items.includes(it)) return;
@@ -439,7 +442,7 @@ function finish(it, r) {
 }
 
 /* Start screen or working screen. Focus moves along, since the button that had it is gone. */
-function screen() {
+function stage() {
   const work = items.length > 0;
   if ($('app').hidden === work) {
     $('app').hidden = !work; $('start').hidden = work;
@@ -448,7 +451,7 @@ function screen() {
   tint();
 }
 /* The browser's own bars take the colour at the top of the page. */
-const tint = () => { document.querySelector('meta[name=theme-color]').content = ($('start').hidden && home ? getComputedStyle(document.body, '::before') : getComputedStyle($('start').hidden ? $('head') : $('swatch'))).backgroundColor; };
+const tint = () => { document.querySelector('meta[name=theme-color]').content = getComputedStyle($('start').hidden ? $('head') : $('swatch')).backgroundColor; };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', tint);
 
 /* ---- list ---- */
@@ -879,7 +882,7 @@ $('clear').onclick = () => { shut('opts'); $('sure').returnValue = 'no'; $('sure
 $('sure').onclose = () => {
   if ($('sure').returnValue !== 'yes') return;
   items.length = 0; queue = []; ignored = 0; browsing = false; known.clear(); $('list').textContent = ''; stopAll(); blank();
-  say(''); screen(); status();
+  say(''); stage(); status();
 };
 /* Leave one photo out, for instance because a repair in it is not wanted. Its file is not touched. */
 $('drop1').onclick = () => {
@@ -888,12 +891,12 @@ $('drop1').onclick = () => {
   items.splice(place, 1); known.delete(key(it)); it.li.remove();
   if (next) show(next); else blank();
   if (!items.length) { ignored = 0; browsing = false; }
-  screen(); status();
+  stage(); status();
   tell(`Removed ${base(it.path)} from the list.`, () => {
     say('');
     if (known.has(key(it))) return;                           // added again in the meantime
     known.add(key(it)); items.splice(place, 0, it); $('list').insertBefore(it.li, items[place + 1]?.li || null);
-    screen(); status(); show(it);
+    stage(); status(); show(it);
   });
 };
 async function readEntry(e, out) {
@@ -908,7 +911,7 @@ addEventListener('drop', async e => {
   if (!entries.length) return add(files);
   const out = []; for (const x of entries) await readEntry(x, out).catch(() => {}); add(out);
 });
-screen();
+stage();
 }
 </script>
 </body>

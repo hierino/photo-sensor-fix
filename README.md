@@ -22,7 +22,7 @@ node clean.js path/to/photos
 
 Cleaned copies go to `path/to/photos/cleaned`, or wherever `-o other-folder` says. Originals are never modified. Several photos are cleaned at once, as many as the processor and memory comfortably allow; `-j 4` sets the number yourself, and `-j 1` does one at a time.
 
-**On an iPhone:** open the hosted page in Safari, then **Share > Add to Home Screen**. iOS reads some settings only at that moment, so if the top of the app ever sits oddly under the clock, delete the icon and add it again.
+**On an iPhone:** open the hosted page in Safari, then **Share > Add to Home Screen**. iOS reads some settings only at that moment, so an icon added before 29 December 2026 has to be deleted and added again to lose the blur under the clock and the gap at the bottom. Save your photos first.
 
 ## Hosting the page
 
