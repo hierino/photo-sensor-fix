@@ -20,7 +20,7 @@
 --accent:light-dark(#007aff,#0a84ff);--accent-fill:light-dark(#0071ec,#0974df);--accent-text:light-dark(#0060c8,#5aabff);
 --red-fill:light-dark(#d42a21,#d83b31);--red-text:light-dark(#c4241b,#ff7a71);
 --segment:light-dark(#fff,#636366);--off:light-dark(#d9d9de,#48484c);--on:light-dark(#34c759,#30d158);
---glass:light-dark(rgba(250,250,252,.78),rgba(34,34,37,.76));--edge:light-dark(rgba(255,255,255,.8),rgba(255,255,255,.14));
+--glass:light-dark(rgba(250,250,252,.84),rgba(34,34,37,.84));--edge:light-dark(rgba(255,255,255,.8),rgba(255,255,255,.14));
 --solid:light-dark(#f6f6f9,#242427);
 --sky:light-dark(#3f8ae6,#0b2650);--sky-2:light-dark(#b5dcff,#2f64a3);--on-sky:light-dark(#04142b,#fff);--speck:light-dark(#04142b,#01060f);
 --ctl:44px;--ease:cubic-bezier(.32,.72,0,1);
@@ -33,10 +33,12 @@ html{-webkit-text-size-adjust:100%}
 html,body{height:100%}
 body{margin:0;background:var(--ground);color:var(--label);font:1.0625rem/1.375rem -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
 h1,h2,p{margin:0}
-button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 button:disabled{cursor:default}
 .i{width:1.25em;height:1.25em;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+/* Over a photo, small grey text needs to be stronger to stay readable. */
+.glass,#bar{--label-2:light-dark(rgba(60,60,67,.92),rgba(235,235,245,.8))}
 .glass{background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(1.6);backdrop-filter:blur(24px) saturate(1.6)}
 
 /* Buttons */
@@ -54,10 +56,10 @@ button:disabled{cursor:default}
 /* Start: the sensor's own dust on a sky, already clean where the words are */
 #start{position:relative;height:100%;overflow:auto;display:grid;grid-template-rows:auto 1fr auto;background:linear-gradient(var(--sky),var(--sky-2));color:var(--on-sky);text-align:center;padding:calc(20px + var(--top)) calc(20px + var(--right)) calc(20px + var(--bottom)) calc(20px + var(--left))}
 #start>*{position:relative}
-#start>#map{position:absolute;inset:0;width:100%;height:100%;fill:var(--speck);-webkit-mask-image:radial-gradient(calc(var(--clear)*max(31rem,34vw)) calc(var(--clear)*min(20rem,38vh)),#0000 72%,#000);mask-image:radial-gradient(calc(var(--clear)*max(31rem,34vw)) calc(var(--clear)*min(20rem,38vh)),#0000 72%,#000);transition:--clear .7s var(--ease)}
+#start>#map{position:absolute;inset:0;width:100%;height:100%;fill:var(--speck);--m:radial-gradient(calc(var(--clear)*max(31rem,34vw)) calc(var(--clear)*min(20rem,38vh)),#0000 72%,#000),radial-gradient(11rem 3.25rem at 50% calc(32px + var(--top)),#0000 60%,#000),radial-gradient(min(26rem,72vw) 4.5rem at 50% calc(100% - 30px - var(--bottom)),#0000 60%,#000);-webkit-mask-image:var(--m);mask-image:var(--m);-webkit-mask-composite:source-in;mask-composite:intersect;transition:--clear .7s var(--ease)}
 .over #start>#map{--clear:5}
 #swatch{background:var(--sky)}
-#start h1{font-size:.9375rem;line-height:1.25rem;font-weight:600}
+#start h1{font-size:1.0625rem;line-height:1.375rem;font-weight:600}
 #ask{align-self:center;justify-self:center;max-width:46rem;padding:24px 0}
 #lead{font-size:clamp(2.125rem,min(1.3rem + 3.2vw,11vh),3.25rem);line-height:1.06;font-weight:700;letter-spacing:-.022em;text-wrap:balance}
 #ask p+p{margin:14px auto 26px;max-width:27rem;text-wrap:balance}
@@ -66,7 +68,8 @@ button:disabled{cursor:default}
 #start .btn{min-height:48px;padding-inline:22px;background:light-dark(rgba(255,255,255,.5),rgba(255,255,255,.16));color:var(--on-sky)}
 #start .main{background:var(--on-sky);color:light-dark(#fff,#04142b)}
 #fact{font-size:.8125rem;line-height:1.125rem}
-#start h1,#fact{justify-self:center;padding:5px 14px;border-radius:999px;background:light-dark(rgba(200,229,255,.85),rgba(11,38,80,.85))}
+#start h1,#fact{justify-self:center;text-wrap:balance}
+#fact{max-width:34rem}
 
 /* Working: photo, its controls, and the list. Narrow screens stack them. */
 #app{position:relative;height:100%;overflow:auto;display:grid;grid-template:"head" auto "view" clamp(210px,43dvh,520px) "bar" auto "list" minmax(170px,1fr)/minmax(0,1fr);background:var(--cell);animation:in .35s var(--ease)}
@@ -75,7 +78,7 @@ aside{display:contents}
 #head{grid-area:head;padding:calc(6px + var(--top)) calc(8px + var(--right)) 6px calc(16px + var(--left));background:var(--cell)}
 #head>div{display:flex;align-items:center;gap:2px}
 #head>div>div{flex:1}
-h2{font-size:1.375rem;line-height:1.75rem;font-weight:700;letter-spacing:-.015em}
+#title{font-size:1.375rem;line-height:1.75rem;font-weight:700;letter-spacing:-.015em}
 #title:focus-visible{outline:0}
 #sum,#note{font-size:.8125rem;line-height:1.125rem;color:var(--label-2);font-variant-numeric:tabular-nums}
 progress{appearance:none;display:block;width:calc(100% - 8px);height:4px;margin:6px 0 2px;border:0;border-radius:2px;overflow:hidden;background:var(--fill)}
@@ -89,16 +92,22 @@ progress::-webkit-progress-bar{background:var(--fill)}progress::-webkit-progress
 .unmarked #rings{display:none}
 #hint{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);padding:5px 14px;border-radius:999px;font-size:.8125rem;line-height:1.125rem;font-weight:600;text-align:center;pointer-events:none}
 #idle{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;padding:16px 32px;text-align:center;color:var(--label-2);cursor:default}
+#tour,[popover]{--glass:light-dark(rgba(250,250,252,.94),rgba(34,34,37,.94))}
 #tour{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;border-radius:999px;box-shadow:inset 0 0 0 .5px var(--edge),0 1px 6px rgba(0,0,0,.18);cursor:default}
 #step{min-width:7.5em;text-align:center;font-size:.9375rem;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
-#go{background:none;font-size:.9375rem;white-space:nowrap;padding-right:12px}
+#tour .btn:not(:hover){background:none}
+#end{padding-inline:14px;font-size:.9375rem;color:var(--accent-text)}
+#go{font-size:.9375rem;white-space:nowrap;padding-right:12px}
 
 #bar{grid-area:bar;display:flex;flex-wrap:wrap;align-items:center;gap:4px 2px;padding:8px calc(8px + var(--right)) 8px calc(16px + var(--left));background:var(--cell);border-bottom:.5px solid var(--separator)}
 #what{flex:1 0 100%}
 #now{font-weight:600}
-#now,#what p,.pick b,.pick small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#now,.pick b,.pick small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#res,.pick .why{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal}
 #res{font-size:.8125rem;line-height:1.125rem;color:var(--label-2)}
-.seg{display:flex;flex:1;max-width:260px;margin-right:auto;padding:2px;border-radius:999px;background:var(--fill)}
+.pick .why{-webkit-line-clamp:3}
+#tools{display:flex;gap:2px;margin-left:auto}
+.seg{display:flex;flex:1;max-width:260px;padding:2px;border-radius:999px;background:var(--fill)}
 .seg,.seg button{min-width:max-content}
 .seg button{position:relative;flex:1;min-height:32px;padding:0 11px;border-radius:999px;font-size:.9375rem;font-weight:500}
 .seg button::before{content:"";position:absolute;inset:-6px 0}
@@ -107,18 +116,20 @@ progress::-webkit-progress-bar{background:var(--fill)}progress::-webkit-progress
 #all{position:fixed;z-index:3;left:calc(16px + var(--left));right:calc(16px + var(--right));bottom:calc(12px + var(--bottom));min-height:50px;box-shadow:0 2px 14px rgba(0,0,0,.22)}
 #all:disabled{opacity:1;background:light-dark(#d5d5db,#3a3a3d);color:light-dark(#55555b,#b4b4ba);box-shadow:none}
 
-#list{grid-area:list;list-style:none;margin:0;overflow:auto;overscroll-behavior:contain;background:var(--cell);padding:4px calc(8px + var(--right)) calc(76px + var(--bottom)) calc(8px + var(--left));--fade:linear-gradient(#000 calc(100% - 84px - var(--bottom)),#0000 calc(100% - 30px - var(--bottom)));-webkit-mask-image:var(--fade);mask-image:var(--fade)}
-#list li{content-visibility:auto;contain-intrinsic-size:auto 52px}
-.pick{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:center;gap:0 10px;width:100%;min-height:52px;padding:6px 10px;border-radius:12px;text-align:left}
+#list{grid-area:list;list-style:none;margin:0;overflow:auto;overscroll-behavior:contain;background:var(--cell);padding:4px calc(8px + var(--right)) calc(76px + var(--bottom)) calc(8px + var(--left));scroll-padding:4px 0 calc(84px + var(--bottom));--fade:linear-gradient(#000 calc(100% - 84px - var(--bottom)),#0000 calc(100% - 30px - var(--bottom)));-webkit-mask-image:var(--fade);mask-image:var(--fade)}
+#list li{content-visibility:auto;contain-intrinsic-size:auto 56px}
+.pick{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:0 12px;width:100%;min-height:56px;padding:6px 8px;border-radius:14px;text-align:left}
 .pick b{font-weight:400}
 .pick small{font-size:.8125rem;line-height:1.125rem;color:var(--label-2)}
 .pick[aria-disabled=true]{cursor:default}
 .pick[aria-current=true]{background:var(--fill)}.pick[aria-current=true] b{color:var(--accent-text);font-weight:600}
 .pick:focus-visible{outline-offset:-3px}
 .pick .i,.spin{width:20px;height:20px;color:var(--label-2)}
-.pick .done{padding:4px;border-radius:50%;background:var(--accent-fill);color:#fff;stroke-width:3.5}
-.pick .bad,.pick .bad~span small{color:var(--red-text)}
-.pick .bad~span small{white-space:normal}
+.tile{position:relative;display:grid;place-items:center;width:44px;height:44px;border-radius:8px;background:var(--fill)}
+.tile img{width:100%;height:100%;border-radius:inherit;box-shadow:0 0 0 .5px var(--separator)}
+.pick .done{position:absolute;right:-4px;bottom:-4px;width:18px;height:18px;padding:3px;border-radius:50%;background:var(--accent-fill);color:#fff;stroke-width:3.5;box-shadow:0 0 0 2px var(--cell)}
+.pick .bad{color:var(--red-text)}
+.pick:has(.bad) small{color:var(--red-text)}
 @media(hover:hover){.pick:not([aria-disabled=true],[aria-current=true]):hover{background:light-dark(rgba(120,120,128,.07),rgba(120,120,128,.14))}}
 .spin{display:block;border:2.5px solid var(--fill);border-top-color:var(--accent);border-radius:50%;animation:spin .9s linear infinite}
 @keyframes spin{to{rotate:1turn}}
@@ -137,11 +148,12 @@ input[type=checkbox]::after{content:"";position:absolute;inset:2px auto auto 2px
 input[type=checkbox]:checked{background:var(--on)}input[type=checkbox]:checked::after{transform:translateX(20px)}
 dialog{width:min(330px,calc(100vw - 40px));border:0;border-radius:28px;padding:22px;background:var(--solid);color:var(--label);box-shadow:0 20px 60px rgba(0,0,0,.35)}
 dialog::backdrop{background:rgba(0,0,0,.35)}
-dialog h2{font-size:1.0625rem;line-height:1.375rem;letter-spacing:0}
+dialog h2{font-size:1.0625rem;line-height:1.375rem}
 dialog p{margin:6px 0 20px;font-size:.9375rem;line-height:1.25rem;color:var(--label-2)}
 dialog form{display:grid;grid-template-columns:1fr 1fr;gap:10px}dialog .btn{padding-inline:8px;min-height:44px}
 #msg{position:fixed;z-index:5;top:calc(12px + var(--top));left:0;right:0;margin:auto;width:fit-content;max-width:min(520px,calc(100vw - 24px));display:flex;align-items:center;gap:10px;padding:6px 6px 6px 16px;border-radius:24px;background:var(--solid);color:var(--label);font-size:.9375rem;line-height:1.25rem;box-shadow:0 0 0 .5px var(--separator),0 8px 30px rgba(0,0,0,.25)}
-#msg>.i{color:var(--red-text)}
+#msg>.i{color:var(--accent-text)}#msg.warn>.i{color:var(--red-text)}
+#undo{padding-inline:12px;background:none;color:var(--accent-text)}
 #text{padding-block:6px;overflow-wrap:anywhere}
 #drop{position:fixed;inset:10px;z-index:4;display:none;place-items:center;border-radius:24px;box-shadow:0 0 0 4px var(--accent);pointer-events:none}
 .over #app~#drop{display:grid}.over #app[hidden]~#drop{display:none}
@@ -152,18 +164,19 @@ dialog form{display:grid;grid-template-columns:1fr 1fr;gap:10px}dialog .btn{padd
 #app{overflow:hidden;background:none;grid-template:"side bar" auto "side view" minmax(0,1fr)/clamp(250px,25vw,330px) minmax(0,1fr)}
 aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--top)) 0 calc(8px + var(--bottom)) calc(8px + var(--left));border-radius:20px;overflow:hidden;background:var(--cell);box-shadow:0 0 0 .5px var(--separator),0 1px 4px rgba(0,0,0,.05)}
 #head{padding:10px 8px 8px 16px}
-#list{flex:1;padding:4px 8px 8px;--fade:none}
+#list{flex:1;padding:4px 8px 8px;scroll-padding:8px 0;--fade:none}
 #view{grid-area:1/2/3/3;padding:calc(84px + var(--top)) 20px 72px}
 #bar{z-index:1;flex-wrap:nowrap;align-self:start;margin:calc(8px + var(--top)) calc(8px + var(--right)) 0 8px;padding:7px 7px 7px 18px;border:0;border-radius:26px;background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(1.6);backdrop-filter:blur(24px) saturate(1.6);box-shadow:inset 0 0 0 .5px var(--edge),0 1px 6px rgba(0,0,0,.12)}
 #what{flex:1 1 0}
-.seg{flex:none;margin:0 6px 0 0}
+.seg{flex:none;margin:0 6px 0 0}#tools{margin:0}
 #all{position:static;min-width:max-content;min-height:var(--ctl);margin-left:4px;box-shadow:none;white-space:nowrap}
 #tour{bottom:calc(14px + var(--bottom))}
 #hint{top:calc(72px + var(--top))}
+#msg{top:calc(76px + var(--top))}#app[hidden]~#msg{top:calc(12px + var(--top))}
 }
-@media(min-width:640px) and (max-height:500px){#view{padding:calc(70px + var(--top)) 8px 8px}#what{display:none}.seg{margin:0 auto 0 0}#bar{padding-left:8px}#app{grid-template-columns:clamp(190px,27vw,240px) minmax(0,1fr)}#all{padding-inline:14px}}
+@media(min-width:640px) and (max-height:500px){#view{padding:calc(70px + var(--top)) 8px 8px}#what{display:none}#tools{margin-left:auto}#bar{padding-left:8px}#app{grid-template-columns:clamp(190px,27vw,240px) minmax(0,1fr)}#all{padding-inline:14px}}
 @media(min-width:640px) and (max-width:739px) and (max-height:500px){.tool span{font-size:0}#bar .tool{min-width:44px}}
-@media(min-width:900px) and (pointer:fine){:root{--ctl:36px}body{font-size:.9375rem;line-height:1.25rem}#start{font-size:1.0625rem;line-height:1.5rem}.pick{min-height:46px;padding-block:5px}.seg button{min-height:32px}}
+@media(min-width:900px) and (pointer:fine){:root{--ctl:36px}body{font-size:.9375rem;line-height:1.25rem}#start{font-size:1.0625rem;line-height:1.5rem}.pick{min-height:52px;padding-block:4px}.seg button{min-height:32px}}
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01ms!important;transition-duration:.01ms!important}.spin{animation:none!important;border-style:dotted}}
 @media(prefers-reduced-transparency:reduce){:root{--glass:var(--solid)}.glass,#bar{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
 @media(prefers-contrast:more){:root{--label-2:var(--label);--separator:var(--label);--glass:var(--solid);--edge:var(--label)}}
@@ -194,7 +207,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
 <main id="start">
   <span id="swatch" hidden></span>
   <svg id="map" aria-hidden="true" preserveAspectRatio="xMidYMid slice"><g></g></svg>
-  <h1>Sensor dust remover</h1>
+  <h1>Sensor Dust Remover</h1>
   <div id="ask">
     <p id="lead">Drop photos, a folder or a zip</p>
     <p>Dust is repaired only where it shows. The rest of each photo stays exactly as it was, and photos never leave this device.</p>
@@ -207,7 +220,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
   <aside>
     <div id="head">
       <div>
-        <div><h2 id="title" tabindex="-1">Photos</h2><p id="sum" aria-live="polite"></p></div>
+        <div><h1 id="title" tabindex="-1">Photos</h1><p id="sum" aria-live="polite"></p></div>
         <button class="btn tool" id="more"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>Add</span></button>
         <button class="btn tool" id="set" popovertarget="opts"><svg class="i" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg><span>Options</span></button>
       </div>
@@ -220,9 +233,11 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
   <div id="bar">
     <div id="what"><p id="now"></p><p id="res"></p></div>
     <div class="seg" role="group" aria-label="Version shown"><button id="orig" aria-pressed="false">Original</button><button id="clean" aria-pressed="true">Cleaned</button></div>
+    <div id="tools">
     <button class="btn tool" id="near"><svg class="i" aria-hidden="true"><use href="#i-zoom-in"/></svg><span>Zoom In</span></button>
     <button class="btn tool" id="marks" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="#i-circle-dashed"/></svg><span>Circles</span></button>
     <button class="btn tool" id="one"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><span>Save This</span></button>
+    </div>
     <button class="btn main" id="all">Save All</button>
   </div>
 
@@ -231,7 +246,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
     <canvas id="rings" aria-hidden="true"></canvas>
     <p id="hint" class="glass" hidden></p>
     <div id="idle"><span class="spin"></span><p id="wait"></p></div>
-    <div id="tour" class="glass" role="group" aria-label="Repairs" hidden><button class="btn" id="go"><span></span><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></button><button class="btn icon" id="prev" aria-label="Previous repair"><svg class="i" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><span id="step" aria-live="polite"></span><button class="btn icon" id="next" aria-label="Next repair"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></button></div>
+    <div id="tour" class="glass" role="group" aria-label="Repairs" hidden><button class="btn" id="go"><span></span><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></button><button class="btn icon" id="prev" aria-label="Previous repair"><svg class="i" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><span id="step" aria-live="polite"></span><button class="btn icon" id="next" aria-label="Next repair"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></button><button class="btn" id="end">Done</button></div>
   </div>
 </main>
 
@@ -252,7 +267,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
   <p id="sureText">The original files are not touched. Cleaned copies that have not been saved will be lost.</p>
   <form method="dialog"><button class="btn" value="no">Cancel</button><button class="btn danger" value="yes">Remove</button></form>
 </dialog>
-<div id="msg" role="alert" hidden><svg class="i" aria-hidden="true"><use href="#i-triangle-alert"/></svg><span id="text"></span><button class="btn icon" id="hush" aria-label="Dismiss message"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+<div id="msg" role="alert" hidden><svg class="i" aria-hidden="true"><use href="#i-triangle-alert"/></svg><span id="text"></span><button class="btn" id="undo" hidden>Undo</button><button class="btn icon" id="hush" aria-label="Dismiss message"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
 <div id="drop" aria-hidden="true"><span>Drop to add</span></div>
 
 <input type="file" id="files" accept="image/jpeg,.jpg,.jpeg" multiple hidden>
@@ -372,8 +387,8 @@ async function add(files) {
     known.add(key(it)); it.id = nextId++; items.push(it); queue.push(it); row(it);
   }
   if (!items.length && ignored) { bad.push(`${ignored} file${ignored > 1 ? 's' : ''} ignored. Only JPEG photos can be cleaned.`); ignored = 0; }
-  if (twice) bad.push(twice === 1 ? '1 photo was already in the list.' : `${twice} photos were already in the list.`);
-  say(bad.join(' ')); screen(); status(); pump();
+  const again = !twice ? '' : twice === 1 ? '1 photo was already in the list.' : `${twice} photos were already in the list.`;
+  if (bad.length) say([...bad, again].join(' ').trim()); else tell(again); screen(); status(); pump();
 }
 function finish(it, r) {
   if (!items.includes(it)) return;
@@ -405,18 +420,48 @@ const result = it => {
 function row(it) {
   if (!it.li) {
     it.li = document.createElement('li');
-    it.li.innerHTML = '<button class="pick"><span></span><span><b></b><small></small></span></button>';
+    it.li.innerHTML = '<button class="pick"><span class="tile"></span><span><b></b><small></small></span></button>';
     it.li.querySelector('b').textContent = base(it.path);
     it.li.firstChild.title = it.path;
     it.li.firstChild.onclick = () => { if (it.done && !it.error) { browsing = true; show(it); } };
     $('list').append(it.li);
   }
   const dir = it.path.split('/').slice(0, -1).join('/'), b = it.li.firstChild;
-  it.li.querySelector('small').textContent = result(it) + (dir && !it.error ? ' \u00b7 ' + dir : '');
+  const small = it.li.querySelector('small');
+  small.textContent = result(it) + (it.saved ? ' \u00b7 Saved' : '') + (dir && !it.error ? ' \u00b7 ' + dir : '');
+  small.className = it.error || it.skipped ? 'why' : '';       // a reason is worth a second line
   b.setAttribute('aria-disabled', !it.done || !!it.error);
-  const t = document.createElement('template');
-  t.innerHTML = !it.done ? (it.working ? '<span class="spin"></span>' : icon('clock')) : it.error ? icon('triangle-alert', 'bad') : it.spots.length ? icon('check', 'done') : icon('minus');
-  b.firstChild.replaceWith(t.content);
+  b.firstChild.innerHTML = it.thumb ? `<img src="${it.thumb}" alt="">${it.spots.length ? icon('check', 'done') : ''}`
+    : !it.done ? (it.working ? '<span class="spin"></span>' : icon('clock')) : it.error ? icon('triangle-alert', 'bad') : it.spots.length ? icon('check') : icon('minus');
+  if (it.done && !it.error && !it.asked) { it.asked = true; seen.observe(it.li); }
+}
+/* Small pictures for the list, made one at a time and only for rows that come into view. The camera's own
+   preview inside the photo is used where there is one, since opening a full photo takes far more memory. */
+const unseen = [], THUMB = 132;
+let drawing = false;
+const seen = new IntersectionObserver(all => {
+  for (const { isIntersecting, target } of all) if (isIntersecting) { seen.unobserve(target); const it = items.find(i => i.li === target); if (it) unseen.push(it); }
+  thumbs();
+}, { root: null, rootMargin: '200px' });
+async function thumbs() {
+  if (drawing) return;
+  drawing = true;
+  for (let it; (it = unseen.shift());) {
+    if (!items.includes(it)) continue;
+    try {
+      const file = it.out || await source(it), { turn, preview } = await exif(file);
+      if (!preview && phone) while (items.some(i => !i.done)) await new Promise(r => setTimeout(r, 500));   // memory is short on a phone: wait until the checking is over
+      const flat = preview && await createImageBitmap(preview).catch(() => null), pic = flat || await createImageBitmap(file, { resizeHeight: THUMB * 2, resizeQuality: 'medium' });
+      const c = document.createElement('canvas'), g = c.getContext('2d');
+      /* Cameras pad their preview with black bars, so its middle square is measured by the shape of the photo. */
+      const wide = flat ? it.w / it.h : pic.width / pic.height, side = Math.min(pic.width, pic.height, pic.width / wide, pic.height * wide);
+      c.width = c.height = THUMB; g.translate(THUMB / 2, THUMB / 2);
+      if (flat) g.rotate({ 3: Math.PI, 6: Math.PI / 2, 8: -Math.PI / 2 }[turn] || 0);
+      g.drawImage(pic, (pic.width - side) / 2, (pic.height - side) / 2, side, side, -THUMB / 2, -THUMB / 2, THUMB, THUMB);
+      pic.close(); it.thumb = c.toDataURL('image/jpeg', .8); row(it);
+    } catch {}                                                // the row keeps its icon
+  }
+  drawing = false;
 }
 /* Up and down arrows move through the photos. */
 $('list').onkeydown = e => {
@@ -426,6 +471,7 @@ $('list').onkeydown = e => {
 };
 /* Time left, from how fast this batch has gone so far. Said only once it is worth something. */
 let run = null;
+const NAME = document.title;
 function timeLeft(done, all) {
   run ??= { from: performance.now(), done };
   const n = done - run.done, left = (performance.now() - run.from) / n * (all - done) / 60000;
@@ -435,7 +481,8 @@ function status() {
   const done = items.filter(i => i.done), hit = done.filter(i => i.out).length, busy = done.length < items.length, failed = done.filter(i => i.error).length;
   $('sum').setAttribute('aria-live', busy ? 'off' : 'polite');  // a screen reader hears the result, not every photo
   awake(busy);
-  $('sum').textContent = busy ? `Checking ${done.length + 1} of ${items.length}${timeLeft(done.length, items.length)}` : `${hit} of ${items.length} photo${items.length === 1 ? '' : 's'} cleaned`;
+  $('sum').textContent = busy ? `Checking ${done.length + 1} of ${items.length}${timeLeft(done.length, items.length)}` : `${hit} of ${items.length} cleaned`;
+  document.title = busy ? `(${done.length}/${items.length}) ${NAME}` : NAME;
   if (!busy) run = null;
   $('note').textContent = [failed && `${failed} could not be cleaned`, ignored && `${ignored} other file${ignored > 1 ? 's' : ''} ignored, only JPEGs work`].filter(Boolean).join('. ');
   $('note').hidden = !$('note').textContent;
@@ -464,21 +511,26 @@ document.addEventListener('visibilitychange', () => { if (wanted) awake(true); }
 addEventListener('beforeunload', e => { if (items.some(i => !i.done || (i.out && !i.saved))) e.preventDefault(); });
 
 /* ---- viewer ---- */
-async function orientation(file) {
-  const v = new DataView(await file.slice(0, 131072).arrayBuffer());
+/* Which way up the photo goes, and the small preview the camera stored in it, if any. */
+async function exif(file) {
+  const v = new DataView(await file.slice(0, 131072).arrayBuffer()), found = { turn: 1, preview: null };
   try {
     for (let p = 2; v.getUint8(p) === 0xFF && v.getUint8(p + 1) !== 0xDA; p += 2 + v.getUint16(p + 2)) {
       if (v.getUint8(p + 1) !== 0xE1 || v.getUint32(p + 4) !== 0x45786966) continue;
-      const t = p + 10, le = v.getUint16(t) === 0x4949, d = t + v.getUint32(t + 4, le);
-      for (let i = 0; i < v.getUint16(d, le); i++) if (v.getUint16(d + 2 + i * 12, le) === 0x112) return v.getUint16(d + 10 + i * 12, le);
+      const t = p + 10, le = v.getUint16(t) === 0x4949, n16 = i => v.getUint16(i, le), n32 = i => v.getUint32(i, le);
+      const tags = d => { const m = { next: n32(d + 2 + n16(d) * 12) }; for (let i = d + 2, end = i + n16(d) * 12; i < end; i += 12) m[n16(i)] = n16(i + 2) === 3 ? n16(i + 8) : n32(i + 8); return m; };
+      const first = tags(t + n32(t + 4)); found.turn = first[0x112] || 1;
+      const second = first.next && tags(t + first.next), at = second && t + second[0x201];
+      if (second?.[0x202] && v.getUint16(at) === 0xFFD8) found.preview = new Blob([new Uint8Array(v.buffer, at, second[0x202])], { type: 'image/jpeg' });
+      break;
     }
   } catch {}
-  return 1;
+  return found;
 }
 async function show(it) {
   current = it;
   let file, o;
-  try { file = await source(it); o = await orientation(file); }
+  try { file = await source(it); o = (await exif(file)).turn; }
   catch { if (current === it) { blank(); say(`${base(it.path)} cannot be opened any more. It may have been moved or deleted.`); } return; }
   if (current !== it) return;
   urls.forEach(u => URL.revokeObjectURL(u));
@@ -515,7 +567,7 @@ function tools() {
   $('near').firstChild.innerHTML = `<use href="#i-zoom-${far ? 'out' : 'in'}"/>`; $('near').lastChild.textContent = far ? 'Zoom Out' : 'Zoom In';
   $('view').classList.toggle('zoom', far);
   $('tour').hidden = !rings.length;
-  $('go').hidden = at >= 0; $('prev').hidden = $('step').hidden = $('next').hidden = at < 0;
+  $('go').hidden = at >= 0; $('prev').hidden = $('step').hidden = $('next').hidden = $('end').hidden = at < 0;
   $('go').firstChild.textContent = `Check ${rings.length} Repair${rings.length === 1 ? '' : 's'}`;
   $('step').textContent = `${at + 1} of ${rings.length}`;
   hint();
@@ -544,8 +596,11 @@ function draw() {
     const X = x + r.x * w, Y = y + r.y * box.h * k, R = Math.max(r.r * w, 4) + gap;
     g.moveTo(X + R, Y); g.arc(X, Y, R, 0, 7);
   });
-  g.lineWidth = line + 1.5; g.strokeStyle = 'rgba(0,0,0,.55)'; g.stroke();
-  g.lineWidth = line; g.strokeStyle = '#ffd60a'; g.stroke();
+  const many = !tour && k < 2 && rings.length > 60;           // hundreds of circles would hide the photo they are about
+  g.globalAlpha = many ? .85 : 1;
+  g.lineWidth = many ? 2 : line + 1.5; g.strokeStyle = `rgba(0,0,0,${many ? .3 : .55})`; g.stroke();
+  g.lineWidth = many ? 1 : line; g.strokeStyle = '#ffd60a'; g.stroke();
+  g.globalAlpha = 1;
 }
 /* Keep the photo covering the view, or centred where it is smaller. A repair at the very edge may still
    come to the middle, where no control or finger is in its way. */
@@ -579,6 +634,15 @@ function visit(i, smooth) {
   /* Close enough that the repair is easy to see, without blowing pixels up into blocks. */
   look([r.x, r.y], smooth, clamp(Math.min(.11 * Math.min(box.all, box.H) / (r.r * box.w), 3 * px / box.w), TAP, MOST));
 }
+/* The repair whose circle is closest to a point on the screen, if one is within reach. */
+function touched([x, y], reach) {
+  let best = -1;
+  if (!$('view').classList.contains('unmarked')) rings.forEach((r, i) => {
+    const d = Math.hypot(cam.x + r.x * box.w * cam.k - x, cam.y + r.y * box.h * cam.k - y);
+    if (d < Math.max(reach, r.r * box.w)) { reach = Math.min(reach, d); best = i; }
+  });
+  return best;
+}
 function original(on) {
   $('after').style.visibility = on ? 'hidden' : 'visible';
   $('orig').setAttribute('aria-pressed', on); $('clean').setAttribute('aria-pressed', !on);
@@ -595,6 +659,7 @@ function hint() {
 $('go').onclick = () => { visit(0); $('next').focus({ preventScroll: true }); };
 $('prev').onclick = () => visit(at - 1);
 $('next').onclick = () => visit(at + 1);
+$('end').onclick = () => { look(null); $('go').focus({ preventScroll: true }); };
 $('near').onclick = () => look(cam.k > 1 ? null : [.5, .5]);
 $('orig').onclick = () => original(true);
 $('clean').onclick = () => original(false);
@@ -652,7 +717,9 @@ $('view').onpointerup = $('view').onpointercancel = e => {
   }
   if (e.timeStamp - tapped < 350) return;                    // the second tap of a double tap
   tapped = e.timeStamp;
-  if (cam.k > 1) look(null); else look([clamp((p[0] - cam.x) / box.w, 0, 1), clamp((p[1] - cam.y) / box.h, 0, 1)]);
+  if (cam.k > 1) return look(null);
+  const near = touched(p, e.pointerType === 'mouse' ? 12 : 22);
+  if (near >= 0) visit(near); else look([clamp((p[0] - cam.x) / box.w, 0, 1), clamp((p[1] - cam.y) / box.h, 0, 1)]);
 };
 $('view').addEventListener('wheel', e => {                   // a trackpad pinch arrives as ctrl + wheel
   if (!current || !e.ctrlKey && cam.k === 1) return;
@@ -667,17 +734,28 @@ const sizer = new ResizeObserver(() => { if (!current || !box || !$('view').clie
 /* ---- saving ---- */
 let packing = false;
 function pickable() { return items.filter(i => i.done && !i.error && (i.out || !$('only').checked)); }
-const say = t => { $('text').textContent = t; $('msg').hidden = !t; };
+/* A problem stays until it is dismissed. Good news goes by itself, unless someone is pointing at it. */
+let fading = 0;
+function say(t) { tell(t); $('msg').classList.add('warn'); $('msg').setAttribute('role', 'alert'); $('msg').firstChild.innerHTML = '<use href="#i-triangle-alert"/>'; clearTimeout(fading); }
+function tell(t, undo) {
+  $('msg').classList.remove('warn'); $('msg').setAttribute('role', 'status'); $('msg').firstChild.innerHTML = '<use href="#i-check"/>';
+  $('text').textContent = t; $('msg').hidden = !t; $('undo').hidden = !undo; $('undo').onclick = undo;
+  clearTimeout(fading);
+  const go = () => { fading = setTimeout(() => { if ($('msg').matches(':hover,:focus-within')) go(); else say(''); }, undo ? 10000 : 6000); };
+  if (t) go();
+}
+/* Marks photos as saved, in the list too. */
+function keep(list, saved = true) { for (const it of list) { it.saved = saved; if (it.li) row(it); } }
 $('hush').onclick = () => say('');
 const saver = self.claude?.use ? claude.use('downloads') : null;
 async function save(filename, data) {
   if (!saver) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = filename; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000); return true;
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000); tell(`Look for ${filename} in your downloads.`); return true;
   }
   const d = await saver;
   if (!d) { say('Saving is not available in this view. Open the page in a browser while signed in.'); return false; }
-  try { await d.save({ filename, data }); return true; } catch (e) {
+  try { await d.save({ filename, data }); tell(`Saved ${filename}.`); return true; } catch (e) {
     say(e.code === 'declined' ? '' : e.code === 'too_large' ? 'That is too much for one save here. Save photos one at a time, or add fewer.' : e.code === 'host_unavailable' ? 'This app cannot save files. Open the page in a browser instead.' : 'The save did not go through. Try again.');
     return false;
   }
@@ -687,7 +765,7 @@ const gone = 'A photo cannot be opened any more. It may have been moved or delet
 async function saveOne(it) {
   let data;
   try { data = it.out || await source(it); } catch { return say(gone); }
-  if (await save(base(it.path), data)) it.saved = true;
+  if (await save(base(it.path), data)) keep([it]);
 }
 $('one').onclick = () => { say(''); if (toPhotos) share([current]); else saveOne(current); };
 
@@ -703,14 +781,14 @@ async function share(list) {
   try {
     const files = [];
     for (const i of list) files.push(new File([i.out || await source(i)], base(i.path).replace(/\.jpeg$/i, '.jpg'), { type: 'image/jpeg', lastModified: i.time }));
-    await navigator.share({ files }); list.forEach(i => i.saved = true); status();
+    await navigator.share({ files }); keep(list); status();
   } catch (e) { if (e.name !== 'AbortError') say('The share sheet did not open. Try fewer photos at once.'); }
 }
 $('only').onchange = status;
 $('all').onclick = async () => {
   if (toPhotos) {
     say('');
-    if (!unsaved().length) pickable().forEach(i => i.saved = false);
+    if (!unsaved().length) keep(pickable(), false);
     return share(unsaved().slice(0, BATCH));
   }
   const ready = pickable(); let read = 0, lost = false;
@@ -729,7 +807,7 @@ $('all').onclick = async () => {
   try {
     for (const [i, p] of packs.entries()) {
       if (!await save(`cleaned-photos${packs.length > 1 ? '-' + (i + 1) : ''}.zip`, await Zip.pack(p))) break;
-      for (const f of p) f.it.saved = true;
+      keep(p.map(f => f.it));
     }
   } catch { say(lost ? gone : 'Not enough memory to pack these together. Save them in smaller batches.'); }
   packing = false; status();
@@ -757,11 +835,17 @@ $('sure').onclose = () => {
 /* Leave one photo out, for instance because a repair in it is not wanted. Its file is not touched. */
 $('drop1').onclick = () => {
   shut('opts');
-  const it = current, next = beside(1) || beside(-1);
-  items.splice(items.indexOf(it), 1); known.delete(key(it)); it.li.remove();
+  const it = current, next = beside(1) || beside(-1), place = items.indexOf(it);
+  items.splice(place, 1); known.delete(key(it)); it.li.remove();
   if (next) show(next); else blank();
   if (!items.length) { ignored = 0; browsing = false; }
-  say(''); screen(); status();
+  screen(); status();
+  tell(`Removed ${base(it.path)} from the list.`, () => {
+    say('');
+    if (known.has(key(it))) return;                           // added again in the meantime
+    known.add(key(it)); items.splice(place, 0, it); $('list').insertBefore(it.li, items[place + 1]?.li || null);
+    screen(); status(); show(it);
+  });
 };
 async function readEntry(e, out) {
   if (e.isFile) out.push({ file: await new Promise((a, b) => e.file(a, b)), path: e.fullPath.replace(/^\//, '') });
