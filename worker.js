@@ -1,8 +1,11 @@
-importScripts('jpeg.js', 'dust.js', 'zip.js');
-onmessage = async ({ data: { id, file, entry } }) => {
+importScripts('jpeg.js', 'patterns.js', 'dust.js', 'learn.js', 'zip.js');
+/* What can be handed over instead of copied. */
+const buffers = (v, out = new Set()) => { if (ArrayBuffer.isView(v)) out.add(v.buffer); else if (v && typeof v === 'object') for (const k in v) buffers(v[k], out); return out; };
+onmessage = async ({ data: { id, file, entry, dust, step, args } }) => {
   try {
-    const src = entry ? await Zip.open(entry) : new Uint8Array(await file.arrayBuffer()), r = Dust.clean(src);
-    const out = r.bytes === src ? null : r.bytes;
-    postMessage({ id, spots: r.spots, width: r.width, height: r.height, skipped: r.skipped, out }, out ? [out.buffer] : []);   // handed over, not copied
+    const src = entry ? await Zip.open(entry) : file && new Uint8Array(await file.arrayBuffer());
+    if (step) { const result = Learn[step](...src ? [src] : [], ...args); return postMessage({ id, result }, [...buffers(result)]); }   // part of working out a new pattern
+    const r = Dust.clean(src, dust), out = r.bytes === src ? null : r.bytes;
+    postMessage({ id, spots: r.spots, width: r.width, height: r.height, skipped: r.skipped, out }, out ? [out.buffer] : []);
   } catch (e) { postMessage({ id, error: e.message, memory: /memory|allocation/i.test(e.message) }); }
 };

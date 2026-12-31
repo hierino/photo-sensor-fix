@@ -4,7 +4,7 @@ Removes the dust spots that sit in the same place on every photo from one camera
 
 ## Use it
 
-**In a browser:** open `index.html` (double-click works, nothing to install), drop in photos, a folder or a zip, check the result, then press **Save Photos** (the button says how many). Photos are processed on your own device, and any number can be added at once.
+**In a browser:** open `index.html` (double-click works, nothing to install), pick the dust pattern (see below), drop in photos, a folder or a zip, check the result, then press **Save Photos** (the button says how many). Photos are processed on your own device, and any number can be added at once.
 
 To check a photo, press **Check Repairs** under it to go through them close up, biggest first, and **Done** to finish. Tapping a circle goes straight to that repair. Hold the photo to see the original, or switch between **Original** and **Cleaned**. You can also tap or pinch to zoom, drag to look around, and swipe to the next photo. On a keyboard, the left and right arrows go through the repairs and Esc zooms out. **Options** has **Save Only Changed Photos**, **Remove This Photo** (leaves it out of what is saved, without touching the file; **Undo** puts it back) and **Remove All Photos**. A photo added twice is cleaned once. The list marks the photos you have saved.
 
@@ -22,9 +22,40 @@ To get one zip instead, turn on **Save as Zip** in **Options**, then tap the sav
 node clean.js path/to/photos
 ```
 
-Cleaned copies go to `path/to/photos/cleaned`, or wherever `-o other-folder` says. Originals are never modified. Several photos are cleaned at once, as many as the processor and memory comfortably allow; `-j 4` sets the number yourself, and `-j 1` does one at a time.
+Cleaned copies go to `path/to/photos/cleaned`, or wherever `-o other-folder` says. Originals are never modified. Several photos are cleaned at once, as many as the processor and memory comfortably allow; `-j 4` sets the number yourself, and `-j 1` does one at a time. `-p "New Zealand"` chooses the dust pattern, from those in `patterns.js`.
 
 **On an iPhone:** open the hosted page in Safari, then **Share > Add to Home Screen**. iOS reads some settings only at that moment, so an icon added before 29 December 2026 has to be deleted and added again to lose the blur under the clock and the gap at the bottom. Save your photos first.
+
+## Dust patterns
+
+Dust moves now and then, so photos from another time can need another pattern. **Dust pattern** on the opening page has the ones to choose from; the choice applies to all the photos added, and is remembered. **New Zealand** is built in.
+
+**Add New Pattern…** works one out from the photos themselves:
+
+1. Give it a name and choose photos that have the dust. **Ideally 100 or more, and at least 40.** They should be uncropped JPEGs from one camera, taken while the dust was the same, of different scenes, with plain areas (sky, water, snow, fog) in different parts of the frame. f/11 to f/22 shows dust best.
+2. Add a white wall photo if there is one from that time. It is not needed.
+3. Press **Find Pattern**. It takes about 1 to 3 seconds a photo.
+
+The result shows where the specks are, and shades the parts of the frame that no photo showed plainly. Dust there cannot be found, so add photos with plain sky or water in those parts. The pattern is then in the list, on that device only.
+
+**Save Diagnostic File** saves the pattern as a text file that tells an AI agent how to add it to the app for good. Doing it by hand is one command:
+
+```
+node add-pattern.js path/to/dust-pattern-iceland-2023.txt
+```
+
+It has the places and sizes of the specks, how sure each one is, and the f-numbers of the photos. It has no photos, file names, dates taken or locations.
+
+How it works: scenery moves from photo to photo and dust does not. The photos are lined up and added together, and places that stay darker than their surroundings in one photo after another are measured in each photo, at the size and darkness that dust would have at its f-number. How many places would turn up by chance is measured too, by adding the photos up wrongly shifted. Doubtful places are kept rather than dropped, since a place in the pattern is repaired only in photos where a speck of the right size shows there. If hardly any place is beyond doubt, it says that there is no pattern.
+
+How complete it is, tested with the New Zealand pattern simulated on real scenes by other photographers:
+
+| Photos | Specks of area 2 or more (95) | Area 1 to 2 (140) | Smaller (185) | Places that were not dust |
+|---|---|---|---|---|
+| 20 | 64 | 46 | 7 | 6 |
+| 40 | 88 | 98 | 50 | 28 |
+| 80 | 90 | 109 | 56 | 36 |
+| 160 | 94 | 121 | 74 | 38 |
 
 ## Hosting the page
 
@@ -32,7 +63,7 @@ The page is plain files with no server side, so any static host works. With GitH
 
 ## What it does to a photo
 
-1. Looks only at the positions in the dust map (`DUST` at the top of `dust.js`), scaled to the photo and turned for portrait shots.
+1. Looks only at the positions in the chosen dust pattern (`patterns.js`), scaled to the photo and turned for portrait shots.
 2. Works out how dust looks in this photo. The same speck is small and dark at f/22 but wide and faint at f/8, so all the specks are compared together to find the shadow size, and a slight stretch of the pattern that depends on the lens. The f-number stored in the photo is used as a hint, not relied on. If the pattern as a whole does not show, the photo is left alone.
 3. Repairs a position only if there is a dark spot there of about the size and darkness that speck should have, and it stands out from its surroundings. Spots hidden by grass, trees or rock are left alone.
 4. Repairs it. A wide, faint shadow is brightened by exactly the light the dust took, which keeps the photo's own detail and grain. A small, dark spot is replaced with matching pixels from right beside it, blended so gradients and edges carry on through.
@@ -51,12 +82,14 @@ Everything the camera or an editor wrote in the file: date and time, camera, len
 ## Limits
 
 - JPEG only. RAW (NEF, CR2, ...), HEIC and PNG are ignored.
-- Photos must be uncropped 3:2, or the map does not line up. Other shapes are passed through unchanged.
-- Dust too fine to show against clear sky at f/32 is not in the map.
+- Photos must be uncropped 3:2, or the pattern does not line up. Other shapes are passed through unchanged.
+- Dust too fine to show against clear sky at f/32 is not in the New Zealand pattern. One worked out by the app also misses specks that no photo showed plainly.
 - A mark in the scene that sits exactly on a dust position and has just the right size and darkness can be taken for dust. In tests with made-up positions that happened about 3 times in 1,000.
 
-## When the dust changes
+## Files
 
-Edit `DUST` in `dust.js`. Each entry is `[x, y, area]`, in pixels on a 1620 x 1080 landscape frame. Area is the size of the speck itself; most are 0.5 to 5, and the largest here are 24. `cfg.minContrast` sets how faint a spot may be and still be repaired.
+`jpeg.js` reads and writes JPEGs, `dust.js` finds and repairs dust, `learn.js` works out a new pattern, `patterns.js` holds the patterns, `zip.js` reads and writes zips, `worker.js` runs them beside the page, and `index.html` is the page.
+
+An entry in `patterns.js` is a name and a list of `[x, y, area]`, in pixels on a 1620 x 1080 landscape frame. Area is the size of the speck itself; most are 0.5 to 5. `cfg.minContrast` in `dust.js` sets how faint a spot may be and still be repaired.
 
 Run the checks with `node test.js`.

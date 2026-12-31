@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Sensor dust remover</title>
-<meta name="claude:search" content="A tool that removes sensor dust spots from a batch of JPEG photos. You drop in photos, a folder or a zip, it repairs only the known dust positions that are visible in each one, and you step through the repairs, compare original and cleaned, and save the results. It opens on a blue sky scattered with the sensor's dust, then becomes a photo viewer with a list beside it, in the style of an Apple app. Also called a spot remover or batch healing brush.">
+<meta name="claude:search" content="A tool that removes sensor dust spots from a batch of JPEG photos. You drop in photos, a folder or a zip, it repairs only the known dust positions that are visible in each one, using a dust pattern you choose or one it works out from a set of your photos, and you step through the repairs, compare original and cleaned, and save the results. It opens on a blue sky scattered with the sensor's dust, then becomes a photo viewer with a list beside it, in the style of an Apple app. Also called a spot remover or batch healing brush.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-180.png">
@@ -45,7 +45,7 @@ button:disabled{cursor:default}
 /* In a Home Screen app, iOS 26 and later blur the top of the page unless they find a solid bar there, fixed and full
    width. It also gives the clock its background colour. More than 10px tall, so that the colour is read from here. */
 #strip{display:none;position:fixed;z-index:4;inset:0 0 auto;height:max(11px,var(--top));background-color:var(--sky);pointer-events:none}
-#app:not([hidden])~#strip{background-color:var(--cell)}
+#app:not([hidden])~#strip{background-color:var(--cell)}#teach:not([hidden])~#strip{background-color:var(--ground)}
 @media(display-mode:standalone){#strip{display:block}}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 /* Over a photo, small grey text needs to be stronger to stay readable. */
@@ -76,11 +76,41 @@ button:disabled{cursor:default}
 #ask p+p{margin:14px auto 26px;max-width:27rem;text-wrap:balance}
 #start :focus-visible{outline-color:var(--on-sky)}
 .picks{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+#which{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 10px;margin-bottom:18px}
+#which label{font-weight:600}
+.choose{position:relative;display:inline-flex;align-items:center;max-width:100%}
+.choose select{appearance:none;max-width:min(20rem,100%);min-height:44px;margin:0;padding:4px 42px 4px 18px;border:0;border-radius:999px;font:inherit;font-weight:600;text-overflow:ellipsis;cursor:pointer;background:light-dark(rgba(255,255,255,.5),rgba(255,255,255,.16));color:var(--on-sky)}
+.choose option{background:var(--cell);color:var(--label)}
+.choose .i{position:absolute;right:14px;pointer-events:none;width:18px;height:18px}
+#own{flex:1 0 100%;display:flex;justify-content:center;gap:4px}
+#start #own .btn{min-height:44px;padding-inline:14px;background:none;font-size:.9375rem}
 #start .btn{min-height:48px;padding-inline:22px;background:light-dark(rgba(255,255,255,.5),rgba(255,255,255,.16));color:var(--on-sky)}
 #start .main{background:var(--on-sky);color:light-dark(#fff,#04142b)}
 #fact{font-size:.8125rem;line-height:1.125rem}
 #start h1,#fact{justify-self:center;text-wrap:balance}
 #fact{max-width:34rem}
+
+/* Working out a new dust pattern: one column of cards */
+#teach{height:100%;overflow:auto;padding:calc(12px + var(--top)) calc(16px + var(--right)) calc(28px + var(--bottom)) calc(16px + var(--left));animation:in .35s var(--ease)}
+#teach>div{max-width:38rem;margin:auto}
+#teach header{display:flex;align-items:center;gap:8px;min-height:44px;margin-bottom:8px}
+#teach h1{flex:1;font-size:1.375rem;line-height:1.75rem;font-weight:700;letter-spacing:-.015em}
+#teach h1:focus-visible{outline:0}
+.card{margin-bottom:14px;padding:16px;border-radius:20px;background:var(--cell)}
+.card h2{font-size:1.0625rem;line-height:1.375rem}
+.card h2 small{font-weight:400;font-size:.9375rem;color:var(--label-2)}
+.card p{margin-top:4px;font-size:.9375rem;line-height:1.3125rem;color:var(--label-2)}
+.card .ideal{color:var(--label);font-weight:600}
+.card ul{margin:8px 0 0;padding-left:1.2em;font-size:.9375rem;line-height:1.3125rem;color:var(--label-2)}
+.card li+li{margin-top:3px}
+.card .picks{justify-content:flex-start;margin-top:14px;gap:8px}
+.count{margin-top:12px!important;color:var(--label)!important;font-variant-numeric:tabular-nums}
+#called{display:block;width:100%;min-height:44px;margin-top:8px;padding:8px 14px;border:0;border-radius:12px;background:var(--fill);color:var(--label);font:inherit}
+.wide{width:100%;min-height:50px}
+#teach progress{width:100%;margin:14px 0 6px}
+#plan{display:block;width:100%;margin:14px 0 4px;border-radius:12px;background:linear-gradient(var(--sky),var(--sky-2));fill:var(--speck)}
+#plan .dim{fill:light-dark(rgba(60,60,67,.42),rgba(0,0,0,.6))}
+.key{display:inline-block;width:.8em;height:.8em;margin-right:.35em;border-radius:3px;background:light-dark(#6f8fae,#0b1a2e);vertical-align:-.05em}
 
 /* Working: photo, its controls, and the list. Narrow screens stack them. */
 #app{position:relative;height:100%;overflow:auto;display:grid;grid-template:"head" auto "view" clamp(210px,43dvh,520px) "bar" auto "list" minmax(170px,1fr)/minmax(0,1fr);background:var(--cell);animation:in .35s var(--ease)}
@@ -167,7 +197,7 @@ dialog form{display:grid;grid-template-columns:1fr 1fr;gap:10px}dialog .btn{padd
 #undo{padding-inline:12px;background:none;color:var(--accent-text)}
 #text{padding-block:6px;overflow-wrap:anywhere}
 #drop{position:fixed;inset:10px;z-index:4;display:none;place-items:center;border-radius:24px;box-shadow:0 0 0 4px var(--accent);pointer-events:none}
-.over #app~#drop{display:grid}.over #app[hidden]~#drop{display:none}
+.over #app~#drop{display:grid}.over:has(#start:not([hidden])) #drop{display:none}
 #drop span{padding:12px 22px;border-radius:999px;background:var(--accent-fill);color:#fff;font-weight:600}
 
 /* Wide, or a phone on its side: list at the leading edge, photo running under the toolbar */
@@ -213,6 +243,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
   <symbol id="i-file-archive" viewBox="0 0 24 24"><path d="M10 12v-1"/><path d="M10 18v-2"/><path d="M10 7V6"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M15.5 22H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v16a2 2 0 0 0 .274 1.01"/><circle cx="10" cy="20" r="2"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-chevrons-up-down" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
 </svg>
 
@@ -224,10 +255,60 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
   <div id="ask">
     <p id="lead">Drop photos, a folder or a zip</p>
     <p>Dust is repaired only where it shows. The rest of each photo stays exactly as it was, and photos never leave this device.</p>
+    <div id="which"><label for="pattern">Dust pattern</label><span class="choose"><select id="pattern"></select><svg class="i" aria-hidden="true"><use href="#i-chevrons-up-down"/></svg></span>
+      <span id="own" hidden><button class="btn" id="ownFile">Diagnostic File</button><button class="btn" id="ownGone">Remove Pattern</button></span></div>
     <div class="picks"><button class="btn main" id="pickFiles"><svg class="i" aria-hidden="true"><use href="#i-images"/></svg>Choose Photos</button><button class="btn" id="pickDir"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Choose Folder</button><button class="btn" id="pickZip"><svg class="i" aria-hidden="true"><use href="#i-file-archive"/></svg>Choose Zip</button></div>
   </div>
   <p id="fact"></p>
 </main>
+
+<main id="teach" hidden><div>
+  <header><h1 id="teachHead" tabindex="-1">New Dust Pattern</h1><button class="btn" id="leave">Cancel</button></header>
+  <div id="ask2">
+    <div class="card"><h2><label for="called">Name</label></h2><p>Where or when the photos were taken, for instance.</p><input id="called" maxlength="40" autocomplete="off" placeholder="Iceland 2023"></div>
+    <div class="card">
+      <h2>Photos with this dust</h2>
+      <p class="ideal">Ideally 100 or more, and at least 40. The more you add, the fewer specks are missed.</p>
+      <ul>
+        <li>All from the same camera, while the dust was the same.</li>
+        <li>With plain areas such as sky, water, snow or fog, in different parts of the frame. A speck can only be found where it shows.</li>
+        <li>Small apertures show dust best: f/11 to f/22.</li>
+        <li>Different scenes. A burst of the same view counts as one photo.</li>
+        <li>Originals: JPEG and not cropped.</li>
+      </ul>
+      <p class="count" id="heap" aria-live="polite" hidden></p>
+      <div class="picks"><button class="btn" id="heapFiles"><svg class="i" aria-hidden="true"><use href="#i-images"/></svg>Choose Photos</button><button class="btn" id="heapDir"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Folder</button><button class="btn" id="heapZip"><svg class="i" aria-hidden="true"><use href="#i-file-archive"/></svg>Zip</button><button class="btn" id="heapNone" hidden>Start Over</button></div>
+    </div>
+    <div class="card">
+      <h2>White wall photo <small>Optional</small></h2>
+      <p>Only if you have one from the same time: a plain wall or clear sky that fills the frame, out of focus, at f/16 to f/22. It helps a lot, but the photos above are enough without it.</p>
+      <p class="count" id="walls" aria-live="polite" hidden></p>
+      <div class="picks"><button class="btn" id="wallFile"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add White Wall Photo</button></div>
+    </div>
+    <button class="btn main wide" id="find">Find Pattern</button>
+  </div>
+  <div id="busy" class="card" hidden>
+    <h2 id="doing" aria-live="polite"></h2>
+    <progress id="far" max="1" value="0" aria-labelledby="doing"></progress>
+    <p id="left"></p>
+    <p>This can take several minutes. Keep this page open.</p>
+  </div>
+  <div id="got" hidden>
+    <div class="card">
+      <h2 id="gotHead"></h2>
+      <p id="gotText"></p>
+      <svg id="plan" viewBox="0 0 1620 1080" role="img" aria-label="Where the specks are in the frame"><g></g><g></g></svg>
+      <p id="cover"></p>
+      <p id="leftOut"></p>
+    </div>
+    <div class="card" id="fileCard">
+      <h2>Diagnostic file</h2>
+      <p>Has the place and size of every speck, and tells an AI agent how to add this pattern to the app for good. It has no photos in it.</p>
+      <div class="picks"><button class="btn" id="gotFile"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Save Diagnostic File</button></div>
+    </div>
+    <div class="picks"><button class="btn main" id="useIt">Clean These Photos</button><button class="btn" id="moreHeap">Add More Photos</button></div>
+  </div>
+</div></main>
 
 <main id="app" hidden>
   <aside>
@@ -274,6 +355,8 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
   <label class="item" id="zipBox"><span>Save as Zip<small>One zip file instead of separate photos.</small></span><input type="checkbox" role="switch" id="asZip"></label>
   <label class="item" id="fastBox"><span>Full Speed<small id="fastText"></small></span><input type="checkbox" role="switch" id="fast"></label>
   <hr>
+  <p class="item"><span>Dust Pattern: <b id="using"></b><small>To use another one, remove all photos first.</small></span></p>
+  <hr>
   <button class="item" id="drop1">Remove This Photo</button>
   <button class="item red" id="clear">Remove All Photos…</button>
 </div>
@@ -288,8 +371,11 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
 <input type="file" id="files" accept="image/jpeg,.jpg,.jpeg" multiple hidden>
 <input type="file" id="dir" webkitdirectory hidden>
 <input type="file" id="zip" accept=".zip,application/zip" multiple hidden>
+<input type="file" id="wall" accept="image/jpeg,.jpg,.jpeg" multiple hidden>
 <script src="jpeg.js"></script>
+<script src="patterns.js"></script>
 <script src="dust.js"></script>
+<script src="learn.js"></script>
 <script src="zip.js"></script>
 <script>
 {
@@ -299,22 +385,41 @@ let current = null, browsing = false, urls = [], ignored = 0;
 
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
-/* The start screen shows the dust map itself, turned on its side when the window is tall. */
-$('map').firstChild.innerHTML = Dust.DUST.map(([x, y, s]) => `<circle cx="${x}" cy="${y}" r="${3 + Math.sqrt(s) * 1.7}" opacity="${Math.min(.9, .35 + s / 25)}"/>`).join('');
-$('fact').textContent = `The specks are your dust map: ${Dust.DUST.length} places, drawn where they fall in a photo`;
+/* ---- dust patterns: those in patterns.js, and those worked out here, which are kept on this device ---- */
+const KEEP = 'patterns', NEW = '+';
+let own = [], pattern = DustPatterns[0];
+try { own = (JSON.parse(localStorage.getItem(KEEP)) || []).filter(p => p?.name && p.dust?.length && p.about); } catch {}
+const same = (a, b) => a.toLowerCase() === b.toLowerCase(), patterns = () => [...DustPatterns, ...own.filter(p => !DustPatterns.some(q => same(p.name, q.name)))];
+/* False where a page may not store anything: then a new pattern lasts until the page is closed. */
+function keepOwn() { try { localStorage.setItem(KEEP, JSON.stringify(own)); return true; } catch { return false; } }
+const specks = dust => dust.map(([x, y, s]) => `<circle cx="${+x}" cy="${+y}" r="${3 + Math.sqrt(s) * 1.7}" opacity="${Math.min(.9, .35 + s / 25)}"/>`).join('');
+function choose(p) {
+  pattern = p;
+  $('pattern').replaceChildren(...patterns().map(q => new Option(q.name, q.name, q === p, q === p)), document.createElement('hr'), new Option('Add New Pattern\u2026', NEW));
+  $('own').hidden = !own.includes(p); $('using').textContent = p.name;
+  /* The start screen shows the pattern itself, turned on its side when the window is tall. */
+  $('map').firstChild.innerHTML = specks(p.dust);
+  $('fact').textContent = `The specks are the ${p.name} dust pattern: ${p.dust.length} places, drawn where they fall in a photo`;
+  try { localStorage.setItem('pattern', p.name); } catch {}
+}
+{ let last = ''; try { last = localStorage.getItem('pattern') || ''; } catch {} choose(patterns().find(p => same(p.name, last)) || pattern); }
+$('pattern').onchange = () => {
+  const name = $('pattern').value;
+  if (name === NEW) { choose(pattern); teach(); } else choose(patterns().find(p => p.name === name));
+};
 const tall = matchMedia('(max-aspect-ratio: 1/1)');
 const turnMap = () => { $('map').setAttribute('viewBox', tall.matches ? '0 0 1080 1620' : '0 0 1620 1080'); $('map').firstChild.setAttribute('transform', tall.matches ? 'translate(1080 0) rotate(90)' : ''); };
 tall.onchange = turnMap; turnMap();
 
 const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // iPads say Macintosh
-if (!('webkitdirectory' in $('dir')) || phone) $('pickDir').hidden = $('addDir').hidden = true;
-if (phone) $('pickZip').hidden = true;                       // with photos the only choice, Add needs no menu
+if (!('webkitdirectory' in $('dir')) || phone) $('pickDir').hidden = $('addDir').hidden = $('heapDir').hidden = true;
+if (phone) $('pickZip').hidden = $('heapZip').hidden = true;                       // with photos the only choice, Add needs no menu
 else { $('files').accept += ',.zip,application/zip'; $('more').setAttribute('popovertarget', 'adds'); }
 // On a phone, save through the share sheet ("Save Images" puts them in Photos). Unchanged
 // photos are already in the library, so by default they are not saved again.
 const toPhotos = phone && !self.claude && !!navigator.canShare?.({ files: [new File(['x'], 'x.jpg', { type: 'image/jpeg' })] });
 if (phone) $('lead').textContent = 'Choose the photos to clean';
-if (toPhotos) $('one').firstChild.innerHTML = '<use href="#i-share"/>';
+if (toPhotos) $('one').firstChild.innerHTML = $('gotFile').firstChild.innerHTML = '<use href="#i-share"/>';
 if (toPhotos) $('only').checked = true;
 /* Elsewhere, several photos are always saved as a zip. */
 const zipShares = toPhotos && navigator.canShare({ files: [new File(['x'], 'x.zip', { type: 'application/zip' })] });
@@ -351,7 +456,8 @@ function turned() {
 settle(); addEventListener('pageshow', turned); addEventListener('orientationchange', turned);
 addEventListener('resize', () => { shut('adds'); shut('opts'); turned(); });
 
-/* ---- workers, with a same-thread fallback for pages opened straight from disk ---- */
+/* ---- workers, with a same-thread fallback for pages opened straight from disk ----
+   A job is a photo to clean, or, with a `step`, part of working out a new pattern (see learn.js). */
 const waiting = new Map(), idle = [];
 let queue = [], spawned = 0, inline = false, inlineBusy = false, works = false;
 /* How many photos to work on at once. Each needs its own core and, at 24 megapixels, about 350 MB. */
@@ -374,7 +480,7 @@ function trouble(it) {
     limit >>= 1; say('Memory ran short, so fewer photos are being checked at once.');
   }
   it.working = false; it.tries = (it.tries || 0) + 1;
-  if (it.tries > 3) finish(it, { error: 'could not be processed' }); else if (items.includes(it)) { queue.unshift(it); row(it); }
+  if (it.tries > 3 || it.lost) finish(it, { error: 'could not be processed', memory: true }); else if (it.step) queue.unshift(it); else if (items.includes(it)) { queue.unshift(it); row(it); }
 }
 function spawn() {
   let w;
@@ -397,17 +503,20 @@ function pump() {
   while (queue.length && !inline && waiting.size < limit) {
     const w = idle.pop() || spawn();
     if (!w) break;
-    const it = w.job = queue.shift(); it.worker = w; it.limit = limit; waiting.set(it.id, it); w.postMessage({ id: it.id, file: it.file, entry: it.entry }); working(it);
+    const it = w.job = queue.shift(); it.worker = w; it.limit = limit; waiting.set(it.id, it); 
+    if (it.step) { it.lost = it.give.length > 0; w.postMessage({ id: it.id, file: it.file, entry: it.entry, step: it.step, args: it.args }, it.give); }   // big things are handed over, not copied, so such a job has one chance
+    else { w.postMessage({ id: it.id, file: it.file, entry: it.entry, dust: pattern.dust }); working(it); }
   }
   if (!queue.length) while (idle.length) stop(idle.pop());
   if (inline && queue.length && !inlineBusy) {
     inlineBusy = true;
-    const it = queue.shift(); working(it);
+    const it = queue.shift(); if (!it.step) working(it);
     setTimeout(async () => {
       let r;
       try {
-        const src = new Uint8Array(await (await source(it)).arrayBuffer()), c = Dust.clean(src);
-        r = { ...c, out: c.bytes === src ? null : c.bytes };
+        const src = (it.file || it.entry) && new Uint8Array(await (await source(it)).arrayBuffer());
+        if (it.step) r = { result: Learn[it.step](...src ? [src] : [], ...it.args) };
+        else { const c = Dust.clean(src, pattern.dust); r = { ...c, out: c.bytes === src ? null : c.bytes }; }
       } catch (e) { r = { error: e.message }; }
       inlineBusy = false; finish(it, r); pump();
     }, 30);
@@ -418,8 +527,9 @@ const working = it => { it.working = true; if (items.includes(it)) row(it); };
 const source = async it => it.file || new File([await Zip.open(it.entry)], base(it.path), { type: 'image/jpeg', lastModified: it.time });
 let nextId = 1;
 const known = new Set(), key = it => [it.path, it.size, it.time, it.entry?.crc].join('|');   // the same photo added twice is cleaned once
-async function add(files) {
-  const found = [], bad = []; let twice = 0;
+/* What is in the files, zips opened. */
+async function unpack(files) {
+  const found = [], bad = [];
   for (const { file, path } of files) {
     if (!/\.zip$/i.test(path)) found.push({ file, path, time: file.lastModified, size: file.size });
     else try {
@@ -429,8 +539,14 @@ async function add(files) {
     }
     catch (e) { bad.push(`${path} could not be opened: ${/zip/.test(e.message) ? e.message : 'the zip is damaged'}.`); }
   }
+  return { found, bad };
+}
+const isJpeg = it => /\.jpe?g$/i.test(it.path) || it.file?.type === 'image/jpeg';
+async function addPhotos(files) { const { found, bad } = await unpack(files); take(found, bad); }
+function take(found, bad) {
+  let twice = 0;
   for (const it of found) {
-    if (!/\.jpe?g$/i.test(it.path) && it.file?.type !== 'image/jpeg') { if (!base(it.path).startsWith('.')) ignored++; continue; }
+    if (!isJpeg(it)) { if (!base(it.path).startsWith('.')) ignored++; continue; }
     if (known.has(key(it))) { twice++; continue; }
     known.add(key(it)); it.id = nextId++; items.push(it); queue.push(it); row(it);
   }
@@ -439,6 +555,7 @@ async function add(files) {
   if (bad.length) say([...bad, again].join(' ').trim()); else tell(again); stage(); status(); pump();
 }
 function finish(it, r) {
+  if (it.step) return it.end(r);
   if (!items.includes(it)) return;
   Object.assign(it, { done: true, error: r.error, skipped: r.skipped, spots: r.spots || [], w: r.width, h: r.height });
   if (r.out) it.out = new Blob([r.out], { type: 'image/jpeg' });
@@ -447,17 +564,17 @@ function finish(it, r) {
   if (!it.error && (!current || (browsing === false && !current.out && it.out))) show(it);
 }
 
-/* Start screen or working screen. Focus moves along, since the button that had it is gone. */
+/* Start screen, new pattern or working screen. Focus moves along, since the button that had it is gone. */
 function stage() {
-  const work = items.length > 0;
-  if ($('app').hidden === work) {
-    $('app').hidden = !work; $('start').hidden = work;
-    $(work ? 'title' : 'pickFiles').focus({ preventScroll: true });
+  const on = items.length ? 'app' : teaching ? 'teach' : 'start';
+  if ($(on).hidden) {
+    for (const id of ['app', 'teach', 'start']) $(id).hidden = id !== on;
+    $({ app: 'title', teach: 'teachHead', start: 'pickFiles' }[on]).focus({ preventScroll: true });
   }
   tint();
 }
 /* The browser's own bars take the colour at the top of the page. */
-const tint = () => { document.querySelector('meta[name=theme-color]').content = getComputedStyle($('start').hidden ? $('head') : $('swatch')).backgroundColor; };
+const tint = () => { document.querySelector('meta[name=theme-color]').content = getComputedStyle(!$('start').hidden ? $('swatch') : $('app').hidden ? document.body : $('head')).backgroundColor; };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', tint);
 
 /* ---- list ---- */
@@ -556,7 +673,7 @@ async function awake(on) {
 }
 document.addEventListener('visibilitychange', () => { if (wanted) awake(true); });
 /* Closing the page would lose work: ask first. */
-addEventListener('beforeunload', e => { if (items.some(i => !i.done || (i.out && !i.saved))) e.preventDefault(); });
+addEventListener('beforeunload', e => { if (learning || items.some(i => !i.done || (i.out && !i.saved))) e.preventDefault(); });
 
 /* ---- viewer ---- */
 /* Which way up the photo goes, and the small preview the camera stored in it, if any. */
@@ -923,11 +1040,112 @@ async function shareZip() {
   status();
 }
 
+/* ---- a new dust pattern ---- */
+const ENOUGH = 40, IDEAL = 100, FEWEST = 5;
+let teaching = false, learning = 0, heap = [], walls = [], fresh = null;      // learning: number of the run going on
+function teach() { teaching = true; heap = []; walls = []; fresh = null; $('called').value = ''; say(''); page('ask2'); stage(); }
+function page(id) {
+  for (const p of ['ask2', 'busy', 'got']) $(p).hidden = p !== id;
+  $('teachHead').textContent = id === 'got' && fresh ? fresh.name : 'New Dust Pattern'; $('leave').textContent = id === 'got' && fresh ? 'Done' : 'Cancel';
+  const n = heap.length, count = `${n} photo${n === 1 ? '' : 's'}`;
+  $('heap').hidden = $('heapNone').hidden = !n; $('walls').hidden = !walls.length;
+  $('heap').textContent = n < ENOUGH ? `${count}. That is few, so many specks will be missed. Add more if you can.` : n < IDEAL ? `${count}. Good. With ${IDEAL} or more, fewer of the small specks are missed.` : `${count}. That is plenty.`;
+  $('heapFiles').lastChild.textContent = n ? 'Add More' : 'Choose Photos';
+  $('walls').textContent = walls.length > 1 ? `${walls.length} white wall photos added.` : `${base(walls[0]?.path || '')} added.`;
+  $('find').disabled = n < FEWEST && !walls.length;
+  $('teach').scrollTop = 0;
+}
+/* Photos for a new pattern, or white wall photos. */
+async function gather(files, to = heap) {
+  if ($('ask2').hidden) return;
+  const { found, bad } = await unpack(files), have = new Set([...heap, ...walls].map(key)); let other = 0;
+  for (const it of found) {
+    if (!isJpeg(it)) { if (!base(it.path).startsWith('.')) other++; } else if (!have.has(key(it))) { have.add(key(it)); to.push(it); }
+  }
+  if (other) bad.push(`${other} file${other > 1 ? 's' : ''} ignored. Only JPEG photos can be used.`);
+  say(bad.join(' ')); const top = $('teach').scrollTop; page('ask2'); $('teach').scrollTop = top;
+}
+$('wall').onchange = e => { gather(plain(e.target.files), walls); e.target.value = ''; };
+$('wallFile').onclick = () => $('wall').click();
+$('heapNone').onclick = () => { heap = []; page('ask2'); };
+const list = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l.at(-1);
+$('find').onclick = async () => {
+  const name = $('called').value.trim().replace(/\s+/g, ' ') || `Pattern ${own.length + 1}`;
+  if (DustPatterns.some(p => same(p.name, name))) { say(`There is a pattern called ${name} already. Choose another name.`); return $('called').focus(); }
+  const run = learning = nextId++, from = performance.now(), all = [...walls.map(it => ({ ...it, wall: true })), ...heap];
+  say(''); page('busy'); $('teachHead').focus({ preventScroll: true }); awake(true); $('far').value = 0; $('left').textContent = '';
+  /* One step for one photo, or for all of them together, done by the workers. */
+  const call = (step, args, it) => new Promise((ok, no) => {
+    const give = step === 'combine' ? args[0].flatMap(p => p.layers.map(l => l.z.buffer)) : [];
+    queue.push({ id: nextId++, file: it?.file, entry: it?.entry, path: it?.path || '', time: it?.time, step, args, give,
+      end: r => { if (learning !== run) return; r.error ? no(Object.assign(new Error(r.error), { stopped: r.memory && !it })) : ok(r.result); } });
+    pump();
+  });
+  const parts = { survey: [0, .62], combine: [.62, .15], probe: [.77, .2], solve: [.97, .03] };
+  const progress = (stage, done, of) => {
+    if (learning !== run) return;
+    const [start, size] = parts[stage], far = start + size * done / of, s = (performance.now() - from) / 1000 * (1 - far) / far;
+    $('far').value = far;
+    $('doing').textContent = { survey: `Looking for plain areas: photo ${Math.min(of, done + 1)} of ${of}`, combine: 'Lining the photos up', probe: `Measuring each speck: photo ${Math.min(of, done + 1)} of ${of}`, solve: 'Working out the sizes' }[stage];
+    $('left').textContent = stage !== 'survey' || done < 6 || s < 20 ? '' : s < 90 ? 'About a minute left' : `About ${Math.round(s / 60)} min left`;
+  };
+  $('doing').setAttribute('aria-live', 'off'); progress('survey', 0, all.length);
+  let r, problem = '';
+  try { r = await Learn.learn(all, call, progress); } catch (e) { problem = e.stopped ? 'Memory ran out. Close other apps and pages, or try again with fewer photos.' : 'Something went wrong while working it out. Try again.'; }
+  if (learning !== run) return;                              // cancelled meanwhile
+  learning = 0; awake(false);
+  if (problem) { page('ask2'); return say(problem); }
+  found(name, r);
+};
+/* What came out of it. */
+function found(name, r) {
+  const n = r.dust.length, why = r.skipped.map(([reason, k]) => `${k} ${reason}`);
+  fresh = r.found ? Learn.pattern(name, r, new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })) : null;
+  let kept = true;
+  if (fresh) { own = own.filter(p => !same(p.name, name)); own.push(fresh); kept = keepOwn(); choose(fresh); }
+  $('gotHead').textContent = fresh ? `Found ${n} specks` : 'No dust pattern found';
+  $('gotText').textContent = !fresh ? 'Nothing stayed in the same place clearly enough to be sure it is dust. Add more photos with plain sky, water or snow, taken at f/11 or higher, or check that they are all from the same camera and time.'
+    : kept ? `${name} is now in the list on the opening page, on this device.` : `${name} is now in the list on the opening page. This page cannot store it, so save the diagnostic file before you close it.`;
+  $('fileCard').hidden = !fresh; $('plan').style.display = fresh ? '' : 'none'; $('useIt').hidden = !fresh; $('moreHeap').classList.toggle('main', !fresh);
+  if (fresh) {
+    /* Blocks of 3 x 3 cells where even a middling speck would not have shown. */
+    const { CW, CH, cfg } = Learn, dim = [];
+    for (let y = 0; y < CH; y += 3) for (let x = 0; x < CW; x += 3) { let k = 0; for (let j = 0; j < 9; j++) k += r.seen[(y + (j / 3 | 0)) * CW + x + j % 3] > cfg.plain; if (k > 4) dim.push(`M${x * 10} ${y * 10}h30v30h-30z`); }
+    $('plan').firstChild.innerHTML = `<path class="dim" d="${dim.join('')}"/>`; $('plan').lastChild.innerHTML = specks(r.dust);
+    const share = Math.round(r.cover * 100);
+    $('cover').textContent = share > 98 ? 'The photos showed the whole frame plainly, so few specks should be missing. Very faint ones can be.' : `The photos showed ${share}% of the frame plainly. Specks in the darker parts can be missing: add photos with plain sky or water there to find them.`;
+    if (share <= 98) $('cover').insertAdjacentHTML('afterbegin', '<span class="key"></span>');
+  } else $('cover').textContent = '';
+  $('leftOut').textContent = [`${r.plain} of ${r.given} photos had plain areas that could show dust.`, r.photos.length >= Learn.cfg.most && `The best ${r.photos.length} were used.`, r.same && `${r.same} repeated a view of another photo.`, why.length && `Left out: ${list(why)}.`, r.failed && `${r.failed} could not be read.`].filter(Boolean).join(' ');
+  page('got'); $('teachHead').focus({ preventScroll: true });
+}
+function leave() {
+  if (learning) { learning = 0; queue = []; stopAll(); awake(false); return page('ask2'); }
+  teaching = false; heap = []; walls = []; say(''); stage();
+}
+$('leave').onclick = leave;
+$('moreHeap').onclick = () => { $('called').value = $('called').value || fresh?.name || ''; page('ask2'); };
+$('useIt').onclick = async () => { const l = heap; teaching = false; heap = []; walls = []; take(l, []); if (!items.length) stage(); };
+/* The file for an AI agent. Plain text, which a phone's share sheet takes too. */
+async function saveReport(p) {
+  const name = `dust-pattern-${p.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'new'}.txt`, file = new File([Learn.report(p)], name, { type: 'text/plain' });
+  say('');
+  if (!toPhotos || !navigator.canShare({ files: [file] })) return save(name, file);
+  try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') say('The share sheet did not open. Try again.'); }
+}
+$('gotFile').onclick = () => saveReport(fresh);
+$('ownFile').onclick = () => saveReport(pattern);
+$('ownGone').onclick = () => {
+  const p = pattern, i = own.indexOf(p);
+  own.splice(i, 1); keepOwn(); choose(DustPatterns[0]); $('pattern').focus();
+  tell(`Removed ${p.name}.`, () => { say(''); if (own.some(q => same(q.name, p.name))) return; own.splice(i, 0, p); keepOwn(); choose(p); });
+};
+
 /* ---- input ---- */
 const plain = l => [...l].map(file => ({ file, path: file.webkitRelativePath || file.name }));
-for (const id of ['files', 'dir', 'zip']) $(id).onchange = e => { add(plain(e.target.files)); e.target.value = ''; };
+for (const id of ['files', 'dir', 'zip']) $(id).onchange = e => { (teaching ? gather : addPhotos)(plain(e.target.files)); e.target.value = ''; };
 const shut = id => { if ($(id).matches(':popover-open')) $(id).hidePopover(); };
-for (const [id, from] of [['files', ['pickFiles', 'addFiles']], ['dir', ['pickDir', 'addDir']], ['zip', ['pickZip', 'addZip']]])
+for (const [id, from] of [['files', ['pickFiles', 'addFiles', 'heapFiles']], ['dir', ['pickDir', 'addDir', 'heapDir']], ['zip', ['pickZip', 'addZip', 'heapZip']]])
   for (const b of from) $(b).onclick = () => { shut('adds'); $(id).click(); };
 if (phone) $('more').onclick = () => $('files').click();
 /* Menus open under their button, inside the window. */
@@ -967,6 +1185,7 @@ addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classLi
 addEventListener('drop', async e => {
   e.preventDefault(); document.body.classList.remove('over');
   const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean), files = plain(e.dataTransfer.files);
+  const add = teaching ? gather : addPhotos;
   if (!entries.length) return add(files);
   const out = []; for (const x of entries) await readEntry(x, out).catch(() => {}); add(out);
 });

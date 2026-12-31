@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 /*
- * Clean a whole folder:   node clean.js <folder or photos...> [-o output-folder] [-j photos-at-once]
+ * Clean a whole folder:   node clean.js <folder or photos...> [-o output-folder] [-j photos-at-once] [-p pattern]
+ * -p is the name of a dust pattern in patterns.js; the first one there is the usual one.
  * Originals are never modified. Results go to <folder>/cleaned unless -o says otherwise.
  */
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os');
 const { Worker, isMainThread, parentPort } = require('worker_threads');
-const Dust = require('./dust.js');
+const Dust = require('./dust.js'), PATTERNS = require('./patterns.js');
 
 /* One photo: read, clean, write. */
-function clean([src, dst]) {
-  const input = fs.readFileSync(src), r = Dust.clean(input), st = fs.statSync(src);
+function clean([src, dst, pattern]) {
+  const input = fs.readFileSync(src), r = Dust.clean(input, PATTERNS[pattern].dust), st = fs.statSync(src);
   fs.mkdirSync(path.dirname(dst), { recursive: true });
   fs.writeFileSync(dst, r.bytes);
   fs.utimesSync(dst, st.atime, st.mtime);
@@ -41,8 +42,10 @@ async function main() {
   const args = process.argv.slice(2), oi = args.indexOf('-o');
   let out = oi >= 0 ? args.splice(oi, 2)[1] : null;
   const ji = args.indexOf('-j'), asked = ji >= 0 ? +args.splice(ji, 2)[1] : 0;
+  const pi = args.indexOf('-p'), called = pi >= 0 ? args.splice(pi, 2)[1] : PATTERNS[0].name, pattern = PATTERNS.findIndex(p => p.name.toLowerCase() === called?.toLowerCase());
+  if (pattern < 0) { console.error(`No such pattern. There ${PATTERNS.length > 1 ? 'are' : 'is'}: ${PATTERNS.map(p => p.name).join(', ')}`); process.exit(1); }
   if (!args.length || (oi >= 0 && !out) || (ji >= 0 && !(asked >= 1))) {
-    console.log('Usage: node clean.js <folder or photos...> [-o output-folder] [-j photos-at-once]');
+    console.log('Usage: node clean.js <folder or photos...> [-o output-folder] [-j photos-at-once] [-p pattern]');
     process.exit(1);
   }
   const isDir = p => !!fs.statSync(p, { throwIfNoEntry: false })?.isDirectory();   // a broken link is no folder
@@ -54,7 +57,7 @@ async function main() {
     for (const p of list) {
       if (path.resolve(p) === out || (base && path.basename(p).startsWith('.'))) continue;   // hidden, unless asked for by name ("." too)
       if (isDir(p)) walk(fs.readdirSync(p).sort().map(f => path.join(p, f)), base || p);
-      else if (/\.jpe?g$/i.test(p)) jobs.push([p, path.join(out, base ? path.relative(base, p) : path.basename(p))]);
+      else if (/\.jpe?g$/i.test(p)) jobs.push([p, path.join(out, base ? path.relative(base, p) : path.basename(p)), pattern]);
       else ignored.push(p);
     }
   })(args, null);

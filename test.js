@@ -1,7 +1,7 @@
 /* node test.js   (uses generated pictures only; tests run side by side, one per processor core) */
 'use strict';
 const assert = require('assert'), os = require('os'), { Worker, isMainThread, parentPort } = require('worker_threads'), J = require('./jpeg.js'), Dust = require('./dust.js');
-const W = 1620, H = 1080;
+const DUST = require('./patterns.js')[0].dust, W = 1620, H = 1080;
 let seed = 1;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
@@ -17,11 +17,11 @@ function make(luma, extra = [], tail = [], detail = [2, 1, 1]) {
   return J.encode(img);
 }
 /** Light let through at (x,y) at f/N: a speck hides the part of the cone of light (radius 83/N px there) that it overlaps. */
-const dust = (N, stretch = 1) => {
+const dust = (N, stretch = 1, specks = DUST) => {
   const R = 83 / N, map = Float32Array.from({ length: W * H }, () => 1);
   const overlap = (d, r) => d >= R + r ? 0 : d <= Math.abs(R - r) ? Math.PI * Math.min(R, r) ** 2 :
     r * r * Math.acos((d * d + r * r - R * R) / (2 * d * r)) + R * R * Math.acos((d * d + R * R - r * r) / (2 * d * R)) - Math.sqrt((-d + r + R) * (d + r - R) * (d - r + R) * (d + r + R)) / 2;
-  for (const [mx, my, area] of Dust.DUST) {
+  for (const [mx, my, area] of specks) {
     const cx = (W - 1) / 2 + (mx - (W - 1) / 2) * stretch, cy = (H - 1) / 2 + (my - (H - 1) / 2) * stretch, r = Math.sqrt(area / Math.PI), q = R + r + 2;
     for (let y = Math.max(0, Math.floor(cy - q)); y < Math.min(H, cy + q); y++) for (let x = Math.max(0, Math.floor(cx - q)); x < Math.min(W, cx + q); x++) {
       let hid = 0; for (const a of [-0.6, 0, 0.6]) for (const b of [-0.6, 0, 0.6]) hid += overlap(Math.hypot(x + a - cx, y + b - cy), r) / 9;
@@ -32,6 +32,10 @@ const dust = (N, stretch = 1) => {
 };
 const sky = (x, y) => 120 + y / 12 + (rnd() - .5) * 3;
 const lum = b => J.decode(b).planes[0].read(0, 0, W, H);
+/** The header segment that says a photo was taken at f/(n/d). */
+const exif = (n, d) => { const b = Buffer.alloc(66); b.writeUInt16BE(0xFFE1, 0); b.writeUInt16BE(64, 2); b.write('Exif', 4); const t = b.subarray(10);
+  t.write('II'); t.writeUInt16LE(42, 2); t.writeUInt32LE(8, 4); t.writeUInt16LE(1, 8); t.writeUInt16LE(0x8769, 10); t.writeUInt16LE(4, 12); t.writeUInt32LE(1, 14); t.writeUInt32LE(26, 18);
+  t.writeUInt16LE(1, 26); t.writeUInt16LE(0x829D, 28); t.writeUInt16LE(5, 30); t.writeUInt32LE(1, 32); t.writeUInt32LE(44, 36); t.writeUInt32LE(n, 44); t.writeUInt32LE(d, 48); return Uint8Array.from(b); };
 const tests = [], test = (name, run) => tests.push({ name, run });
 
 test('re-encoding is lossless', () => {
@@ -42,7 +46,7 @@ const settled = (b, mx, my) => { const x = Math.round(mx), y = Math.round(my); l
 for (const [N, least] of [[32, 300], [22, 180], [16, 100], [11, 50], [8, 20]]) test('removes dust from sky at f/' + N, () => {
   const shade = dust(N), src = make((x, y) => sky(x, y) * shade(x, y)), res = Dust.clean(src), a = lum(src), b = lum(res.bytes);
   assert(res.spots.length >= least, `only ${res.spots.length} fixed`);
-  for (const [x, y] of Dust.DUST.slice(0, 8)) assert(Math.abs(settled(b, x, y)) < 1, `residue ${settled(b, x, y)} at ${x},${y}`);
+  for (const [x, y] of DUST.slice(0, 8)) assert(Math.abs(settled(b, x, y)) < 1, `residue ${settled(b, x, y)} at ${x},${y}`);
   // nothing beyond the 16 px blocks around each repair may move at all
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (a[y * W + x] !== b[y * W + x])
     assert(res.spots.some(s => Math.hypot(s.x - x, s.y - y) < 1.45 * s.r + 24), `stray change at ${x},${y}`);
@@ -52,24 +56,23 @@ test('a lens that spreads the dust pattern outward is allowed for', () => {
   assert(res.spots.length >= 50, `only ${res.spots.length} fixed`); assert(Math.abs(res.shadow.stretch - 1.01) < 0.004);
 });
 test('the recorded f-number is read, and a wrong one does no harm', () => {
-  const exif = (n, d) => { const b = Buffer.alloc(66); b.writeUInt16BE(0xFFE1, 0); b.writeUInt16BE(64, 2); b.write('Exif', 4); const t = b.subarray(10);
-    t.write('II'); t.writeUInt16LE(42, 2); t.writeUInt32LE(8, 4); t.writeUInt16LE(1, 8); t.writeUInt16LE(0x8769, 10); t.writeUInt16LE(4, 12); t.writeUInt32LE(1, 14); t.writeUInt32LE(26, 18);
-    t.writeUInt16LE(1, 26); t.writeUInt16LE(0x829D, 28); t.writeUInt16LE(5, 30); t.writeUInt32LE(1, 32); t.writeUInt32LE(44, 36); t.writeUInt32LE(n, 44); t.writeUInt32LE(d, 48); return Uint8Array.from(b); };
   const shade = dust(16);
   for (const [n, d, f] of [[160, 10, 16], [28, 10, 2.8], [0, 0, null]]) {
     const r = Dust.clean(make((x, y) => sky(x, y) * shade(x, y), [exif(n, d)]));
     assert.strictEqual(r.fnum, f); assert(r.spots.length >= 50, `only ${r.spots.length} fixed`);
   }
+  const none = exif(16, 1); none[38] = 0x9A;                 // notes without an f-number, as from an old lens
+  assert.strictEqual(Dust.clean(make((x, y) => sky(x, y) * shade(x, y), [none])).fnum, null);
 });
 test('a speck beside a dark tree or just above the horizon goes, and the edge stays', () => {
-  const [[ax, ay], , , [bx, by]] = Dust.DUST, shade = dust(11);
+  const [[ax, ay], , , [bx, by]] = DUST, shade = dust(11);
   const scene = (x, y) => (Math.abs(x - ax) < 60 && Math.abs(y - ay) < 60 && x > ax + 15) || (Math.abs(x - bx) < 60 && Math.abs(y - by) < 40 && y > by + 14) ? 30 : sky(x, y);
   const src = make((x, y) => scene(x, y) * shade(x, y)), a = lum(src), b = lum(Dust.clean(src).bytes);
   for (const [x, y] of [[ax, ay], [bx, by]]) { assert(settled(a, x, y) < -2); assert(Math.abs(settled(b, x, y)) < 1.2, `residue ${settled(b, x, y)} at ${x},${y}`); }
   for (const [x, y] of [[ax + 30, ay], [bx, by + 28]]) assert(Math.abs(settled(b, x, y) - settled(a, x, y)) < 1);
 });
 test('dark blotches that are not where the dust is are left alone', () => {
-  const spots = Array.from({ length: 300 }, () => [rnd() * W, rnd() * H]).filter(([x, y]) => Dust.DUST.every(d => Math.hypot(d[0] - x, d[1] - y) > 14));
+  const spots = Array.from({ length: 300 }, () => [rnd() * W, rnd() * H]).filter(([x, y]) => DUST.every(d => Math.hypot(d[0] - x, d[1] - y) > 14));
   const map = Float32Array.from({ length: W * H }, () => 1);
   for (const [cx, cy] of spots) for (let y = Math.max(0, cy - 9 | 0); y < Math.min(H, cy + 9); y++) for (let x = Math.max(0, cx - 9 | 0); x < Math.min(W, cx + 9); x++) if (Math.hypot(x - cx, y - cy) < 6) map[y * W + x] = 0.94;
   const s = make((x, y) => sky(x, y) * map[y * W + x]); assert.strictEqual(Dust.clean(s).bytes, s);
@@ -163,11 +166,49 @@ test('a folder comes out the same one at a time or several at once, and nothing 
     for (const f of ['1.jpg', '2.jpg', 'sub/1.jpg']) assert(fs.readFileSync(at('many/' + f)).equals(fs.readFileSync(at('one/' + f))));
     for (const f of ['1.jpg', '2.jpg']) assert.strictEqual(Math.round(fs.statSync(at('many/' + f)).mtimeMs), Math.round(fs.statSync(at('in/' + f)).mtimeMs));
     assert(fs.readFileSync(at('many/1.jpg')).equals(Buffer.from(Dust.clean(dusty).bytes))); assert(!fs.existsSync(at('many/3.jpg')));
+    assert.match(run(at('in'), '-p', 'nowhere').stderr, /No such pattern. .*New Zealand/); assert.match(run(at('in/1.jpg'), '-o', at('p'), '-p', 'new zealand').stdout, /1 cleaned/);
     assert.match(run(at('in/1.jpg'), '-o', at('in')).stderr, /would overwrite/); assert(fs.readFileSync(at('in/1.jpg')).equals(Buffer.from(dusty)));
     // the folder one is in, with a link that leads nowhere and a hidden file
     fs.mkdirSync(at('here')); fs.writeFileSync(at('here/1.jpg'), clean); fs.writeFileSync(at('here/._1.jpg'), 'x'); fs.symlinkSync(at('gone.jpg'), at('here/2.jpg'), 'junction');   // (a kind Windows allows everyone)
     assert.match(spawnSync(process.execPath, [path.join(__dirname, 'clean.js'), '.'], { cwd: at('here'), encoding: 'utf8' }).stdout, /2 photos, 0 cleaned, 1 unchanged, 1 failed/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+/* ---- working out a new pattern ---- */
+/** Photos of a sky over hills, each with another horizon and lens, on a sensor with these specks. */
+const outing = (specks, count) => Array.from({ length: count }, (_, i) => {
+  const N = [11, 16, 22, 13][i % 4], shade = dust(N, 1 + (i % 3 - 1) * 0.003, specks), a = rnd() * 7, h = i % 2 ? 800 + rnd() * 250 : 1200, grid = Float32Array.from({ length: 700 * 700 }, () => 90 + (rnd() - .5) * 120);
+  return { bytes: make((x, y) => (y > h + 40 * Math.sin(x / 150 + a) ? grid[(y / 3 | 0) * 700 + (x / 3 | 0)] : sky(x, y)) * shade(x, y), [exif(N, 1)]) };
+});
+const learn = (photos, tell) => { const Learn = require('./learn.js'); return Learn.learn(photos, async (step, args, it) => Learn[step](...it ? [it.bytes] : [], ...args), tell); };
+/** Specks nowhere near those of New Zealand's pattern, nor each other. */
+const others = n => { const l = []; while (l.length < n) { const p = [20 + rnd() * (W - 40), 20 + rnd() * (H - 40), 2 + rnd() * 6]; if ([...DUST, ...l].every(d => Math.hypot(d[0] - p[0], d[1] - p[1]) > 16)) l.push(p); } return l; };
+test('a new pattern is worked out from photos, saved, and cleans the next photo', async () => {
+  const { pattern, report, readReport } = require('./learn.js'), specks = others(30), stages = new Set(), r = await learn(outing(specks, 8), s => stages.add(s));
+  assert(r.found); assert.deepStrictEqual([...stages], ['survey', 'combine', 'probe', 'solve']);
+  const near = (l, p) => l.some(d => Math.hypot(d[0] - p[0], d[1] - p[1]) < 3);
+  assert.deepStrictEqual(specks.filter(p => !near(r.dust, p)), [], 'missed'); assert(r.dust.filter(p => !near(specks, p)).length <= 3, 'invented');
+  const p = pattern('Été "24"', r, 'today'), back = readReport(report(p)); assert.deepStrictEqual(back, { name: p.name, dust: r.dust, photos: 8 });
+  const [{ bytes }] = outing(specks, 1); assert(Dust.clean(bytes, back.dust).spots.length >= 25); assert.strictEqual(Dust.clean(bytes).bytes, bytes);   // and only with the right pattern
+});
+test('no pattern is made up where there is no dust', async () => { const r = await learn(outing([], 8)); assert(!r.found, `${r.dust.length} specks`); });
+test('a pattern file is checked, then added to the list or put in place of the old one', () => {
+  const { insert } = require('./add-pattern.js'), { readReport } = require('./learn.js'), text = require('fs').readFileSync(require('path').join(__dirname, 'patterns.js'), 'utf8');
+  const load = t => { const m = { exports: {} }; new Function('module', t)(m); return m.exports; }, p = { name: `L'été "$&"`, dust: [[5, 6, 1], [1.5, 2, 3], [7, 8, 2]] }, one = insert(text, p), all = load(one);
+  assert.deepStrictEqual(all.slice(0, -1), require('./patterns.js')); assert.deepStrictEqual(all.at(-1), { name: p.name, dust: [[1.5, 2, 3], [7, 8, 2], [5, 6, 1]] });
+  assert.throws(() => insert(one, p), /already/); assert.throws(() => insert(one, { ...p, name: 'new zealand' }), /already/);
+  const two = load(insert(one, { name: p.name, dust: [[9, 9, 9]] }, true)); assert.strictEqual(two.length, all.length); assert.deepStrictEqual(two.at(-1).dust, [[9, 9, 9]]); assert.deepStrictEqual(two[0], all[0]);
+  const file = o => JSON.stringify({ ...p, ...o }); assert.strictEqual(readReport(file()).name, p.name);
+  for (const bad of ['', 'hello', file().slice(0, -9), file({ name: ' ' }), file({ dust: [] }), file({ frame: [1, 2] }), file({ dust: [...p.dust, [1, 2]] }), file({ dust: [...p.dust, [-50, 2, 1]] }), file({ dust: [...p.dust, [1, 2, '3']] })]) assert.throws(() => readReport(bad), bad);
+});
+test('every pattern in the app is sound', () => {
+  const list = require('./patterns.js'); assert.strictEqual(list[0].name, 'New Zealand'); assert.strictEqual(new Set(list.map(p => p.name.toLowerCase())).size, list.length);
+  for (const p of list) { require('./learn.js').readReport(JSON.stringify(p)); assert(p.dust.every((d, i) => !i || d[2] <= p.dust[i - 1][2])); }
+});
+test('the page has every file it needs, online and offline', () => {
+  const fs = require('fs'), path = require('path'), read = f => fs.readFileSync(path.join(__dirname, f), 'utf8'), saved = eval(read('sw.js').match(/FILES = (\[.*?\])/)[1]);
+  const used = [...read('index.html').matchAll(/<script src="(.+?)"/g)].map(m => m[1]).concat(eval(`[${read('worker.js').match(/importScripts\((.*?)\)/)[1]}]`));
+  for (const f of used) { assert(saved.includes(f), f); assert(fs.existsSync(path.join(__dirname, f)), f); }
 });
 
 /* Every test starts from the same seed, so which thread runs it makes no difference. */
