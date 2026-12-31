@@ -18,6 +18,9 @@ const Zip = (() => {
     return ~c >>> 0;
   };
   const view = async (file, from, to) => new DataView(await file.slice(from, to).arrayBuffer());
+  /* Names are UTF-8 in most zips, whether they say so or not. The rest are from older Windows programs, in the alphabet of DOS. */
+  const DOS = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0';
+  const text = b => { try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return Array.from(b, c => c < 128 ? String.fromCharCode(c) : DOS[c - 128]).join(''); } };
   const big = (v, p) => Number(v.getBigUint64(p, true));
 
   /* Every file in the zip, unread: { zip, path, at, packed, size, method, crc, locked, time }. */
@@ -39,7 +42,7 @@ const Zip = (() => {
       const e = {
         zip, method: d.getUint16(q + 10, true), crc: d.getUint32(q + 16, true), locked: !!(d.getUint16(q + 8, true) & 1),
         packed: d.getUint32(q + 20, true), size: d.getUint32(q + 24, true), at: d.getUint32(q + 42, true),
-        path: new TextDecoder().decode(name).split(/[\\/]/).filter(s => s && s !== '.' && s !== '..').join('/'),
+        path: text(name).split(/[\\/]/).filter(s => s && s !== '.' && s !== '..').join('/'),
         time: +new Date(1980 + (day >> 9), (day >> 5 & 15) - 1, day & 31, t >> 11, t >> 5 & 63, (t & 31) * 2),
       };
       for (let f = q + 46 + n, end = f + x; f + 4 <= end; f += 4 + d.getUint16(f + 2, true)) {

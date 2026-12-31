@@ -14,6 +14,8 @@ Zips are read a photo at a time, so large ones are fine. Password-protected zips
 
 **On an iPhone:** open the hosted page (below) in Safari, tap Share, then **Add to Home Screen**. It then opens like an app and works offline or on a weak signal. The screen stays on while photos are being checked. Tap **Choose Photos**, then the blue save button, then **Save Images** in the share sheet to put the cleaned copies in Photos. Large batches are saved 20 at a time.
 
+To get one zip instead, turn on **Save as Zip** in **Options**, then tap the save button and choose **Save to Files**. It holds the same photos the button would save otherwise: all of them, or only the changed ones, without any you removed. If making a big zip takes a while, the button changes to **Save Zip** and needs one more tap. More than about 300 MB is saved as several zips. On a computer, several photos are always saved as a zip.
+
 **Whole folder from a terminal** (needs [Node.js](https://nodejs.org)):
 
 ```
@@ -43,6 +45,7 @@ Cleaned files can be up to about 20% smaller. That is tighter lossless packing, 
 Everything the camera or an editor wrote in the file: date and time, camera, lens, exposure, location, the maker's own notes, captions, ratings, copyright, colour profile and previews. It is copied as it is, not read and rewritten, so nothing depends on this tool knowing a camera. This holds however photos are added or saved.
 
 - **The file's own date** (what a folder shows as "modified") is kept in zips, in the share sheet and by `clean.js`. A browser gives a photo downloaded by itself today's date, and a page cannot change that. The date taken, inside the photo, is right either way.
+- **File names** stay exactly the same. The one exception is two photos with the same name and folder in one zip: the second gets a number, such as `IMG_1 (2).jpg`, so that neither is lost. The Photos app on an iPhone may show its own names; a zip keeps the originals.
 - **Location on an iPhone:** iOS can remove it before the page gets the photo. In the photo picker, tap **Options** and make sure **Location** is on.
 
 ## Limits

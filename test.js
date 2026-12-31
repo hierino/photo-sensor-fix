@@ -136,6 +136,13 @@ test('file times survive a zip to the second, and in any time zone', async () =>
   }
   const [far] = await Zip.list(await Zip.pack([{ path: 'a.jpg', time: +new Date(2050, 0, 1), read }])); assert.strictEqual(far.time, +new Date(2050, 0, 1));   // too late for the exact kind
 });
+test('file names survive a zip, also one from an old Windows program', async () => {
+  const Zip = require('./zip.js'), read = async () => new Blob(['x']), names = ['DSC_0001.JPG', 'a.b (1) #50%.jpeg', 'sub dir/Été ñ 写真 📷.Jpg', 'e\u0301.jpg'];
+  const zip = Buffer.from(await (await Zip.pack([...names, 'M_nchen.jpg'].map(path => ({ path, time: 0, read })))).arrayBuffer());
+  assert.deepStrictEqual((await Zip.list(new Blob([zip]))).map(e => e.path), [...names, 'M_nchen.jpg']);
+  for (let i = -1; (i = zip.indexOf('M_nchen', i + 1)) >= 0;) zip[i + 1] = 0x81;                // ü in DOS
+  const old = (await Zip.list(new Blob([zip]))).at(-1); assert.strictEqual(old.path, 'München.jpg'); assert.strictEqual((await Zip.open(old)).length, 1);
+});
 test('zip checksums are right', async () => {                // at every length, since they are worked out 8 bytes at a time
   const Zip = require('./zip.js');
   for (const n of [0, 1, 7, 8, 9, 1000, 65537]) {

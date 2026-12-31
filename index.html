@@ -271,6 +271,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
 </div>
 <div id="opts" class="glass" popover>
   <label class="item"><span>Save Only Changed Photos<small>Leaves out photos with no visible dust.</small></span><input type="checkbox" role="switch" id="only"></label>
+  <label class="item" id="zipBox"><span>Save as Zip<small>One zip file instead of separate photos.</small></span><input type="checkbox" role="switch" id="asZip"></label>
   <label class="item" id="fastBox"><span>Full Speed<small id="fastText"></small></span><input type="checkbox" role="switch" id="fast"></label>
   <hr>
   <button class="item" id="drop1">Remove This Photo</button>
@@ -315,6 +316,11 @@ const toPhotos = phone && !self.claude && !!navigator.canShare?.({ files: [new F
 if (phone) $('lead').textContent = 'Choose the photos to clean';
 if (toPhotos) $('one').firstChild.innerHTML = '<use href="#i-share"/>';
 if (toPhotos) $('only').checked = true;
+/* Elsewhere, several photos are always saved as a zip. */
+const zipShares = toPhotos && navigator.canShare({ files: [new File(['x'], 'x.zip', { type: 'application/zip' })] });
+$('zipBox').hidden = !toPhotos;
+try { $('asZip').checked = toPhotos && localStorage.getItem('as-zip') === '1'; } catch {}
+const zipping = () => $('asZip').checked;
 if (!self.claude && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* The space to keep clear of the notch and the home bar comes from the phone, but a Home Screen app is
@@ -824,45 +830,98 @@ $('one').onclick = () => { say(''); if (toPhotos) share([current]); else saveOne
 const BATCH = 20, unsaved = () => pickable().filter(i => !i.saved);
 /* The button says how many photos it will save. */
 function saveLabel() {
+  if (packing) return;
   const ready = pickable().length, left = unsaved().length, n = Math.min(BATCH, left || ready), photos = c => `${c} Photo${c === 1 ? '' : 's'}`;
-  if (!packing) $('all').textContent = items.some(i => !i.done) ? 'Save All' : !ready ? 'Nothing to Save' : !toPhotos ? `Save ${photos(ready)}`
+  const zip = zipShares && zipping() && ready && nextZip();
+  $('all').textContent = items.some(i => !i.done) ? 'Save All' : !ready ? 'Nothing to Save'
+    : zip ? !zip.list ? 'Save Again' : zip.of > 1 ? `Save Zip ${zip.n} of ${zip.of}` : parcel?.id === zip.id ? 'Save Zip' : `Save ${photos(ready)} as Zip`
+    : !toPhotos || zipping() ? `Save ${photos(ready)}${ready > 1 || zipping() ? ' as Zip' : ''}`
     : left > BATCH || (left && left < ready) ? `Save Next ${n} (${left} Left)` : left ? `Save ${photos(left)}` : 'Save Again';
 }
 async function share(list) {
   try {
     const files = [];
-    for (const i of list) files.push(new File([i.out || await source(i)], base(i.path).replace(/\.jpeg$/i, '.jpg'), { type: 'image/jpeg', lastModified: i.time }));
+    for (const i of list) files.push(new File([i.out || await source(i)], base(i.path), { type: 'image/jpeg', lastModified: i.time }));
     await navigator.share({ files }); keep(list); status();
   } catch (e) { if (e.name !== 'AbortError') say('The share sheet did not open. Try fewer photos at once.'); }
 }
 $('only').onchange = status;
+$('asZip').onchange = () => {
+  parcel = null; for (const it of items) it.zipped = false;
+  try { localStorage.setItem('as-zip', zipping() ? '1' : '0'); } catch {}
+  status();
+};
 $('all').onclick = async () => {
-  if (toPhotos) {
+  if (zipShares && zipping()) { say(''); return shareZip(); }
+  if (toPhotos && !zipping()) {
     say('');
     if (!unsaved().length) keep(pickable(), false);
     return share(unsaved().slice(0, BATCH));
   }
-  const ready = pickable(); let read = 0, lost = false;
+  const ready = pickable();
   say('');
-  if (ready.length === 1) return saveOne(ready[0]);
-  const list = ready.map(it => ({ it, path: it.path, time: it.time, size: (it.out || it).size, read: async () => {
-    $('all').textContent = `Packing ${++read} of ${ready.length}`;
-    if (it.out) return it.out;
-    try { const f = await source(it); await f.slice(0, 1).arrayBuffer(); return f; } catch (e) { lost = true; throw e; }
-  } }));
-  const used = new Set();
-  for (const f of list) { let p = f.path, n = 2; while (used.has(p.toLowerCase())) p = f.path.replace(/(\.\w+)?$/, ` (${n++})$1`); used.add(p.toLowerCase()); f.path = p; }
-  const packs = [[]]; let size = 0;
-  for (const f of list) { if (size + f.size > 1.5e9) { packs.push([]); size = 0; } packs.at(-1).push(f); size += f.size; }
-  packing = $('all').disabled = true;
-  try {
-    for (const [i, p] of packs.entries()) {
-      if (!await save(`cleaned-photos${packs.length > 1 ? '-' + (i + 1) : ''}.zip`, await Zip.pack(p))) break;
-      keep(p.map(f => f.it));
-    }
-  } catch { say(lost ? gone : 'Not enough memory to pack these together. Save them in smaller batches.'); }
+  if (ready.length === 1 && !zipping()) return saveOne(ready[0]);
+  const all = packs(), count = { read: 0, all: ready.length };
+  for (const [i, list] of all.entries()) {
+    const data = await zipUp(list, count);
+    if (!data || !await save(zipName(i, all.length), data)) break;
+    keep(list.map(f => f.it)); for (const { it } of list) it.zipped = true;
+  }
   packing = false; status();
 };
+
+/* What goes in each zip: { it, path }. One zip, unless it would be too big; on a phone the share sheet holds all of it in memory.
+   Names stay as they are. Only a second photo with the very same name and folder gets a number, or it would replace the first. */
+const FULLEST = phone ? 3e8 : 1.5e9, zipName = (i, n) => `cleaned-photos${n > 1 ? '-' + (i + 1) : ''}.zip`;
+function packs() {
+  const list = pickable(), low = p => p.toLowerCase(), own = new Set(list.map(it => low(it.path))), used = new Set(), all = [[]]; let size = 0;
+  for (const it of list) {
+    const more = (it.out || it).size; let path = it.path;
+    if (used.has(low(path))) for (let n = 2; used.has(low(path)) || own.has(low(path)); n++) path = it.path.replace(/(\.\w+)?$/, ` (${n})$1`);
+    used.add(low(path));
+    if (size + more > FULLEST && all.at(-1).length) { all.push([]); size = 0; }
+    all.at(-1).push({ it, path }); size += more;
+  }
+  return all;
+}
+/* The caller ends the packing, once it has done something with the result. Null if it did not work, and then the person has been told. */
+async function zipUp(list, count) {
+  let lost = false;
+  packing = $('all').disabled = true;
+  try {
+    return await Zip.pack(list.map(({ it, path }) => ({ path, time: it.time, read: async () => {
+      $('all').textContent = `Packing ${++count.read} of ${count.all}`;
+      if (it.out) return it.out;
+      try { const f = await source(it); await f.slice(0, 1).arrayBuffer(); return f; } catch (e) { lost = true; throw e; }
+    } })));
+  } catch { say(lost ? gone : 'Not enough memory to pack these together. Save them in smaller batches.'); return null; }
+}
+/* A phone's share sheet takes one zip per tap, and only soon after the tap. A zip that took too long to make waits in `parcel` for the next one. */
+let parcel = null;
+function nextZip() {
+  const all = packs(), i = all.findIndex(p => p.some(f => !f.it.zipped)), list = all[i];
+  return { list, n: i + 1, of: all.length, name: zipName(i, all.length), id: list && [all.length, ...list.map(f => f.it.id + f.path)].join('|') };
+}
+async function shareZip() {
+  if (!nextZip().list) for (const it of pickable()) it.zipped = false;
+  const { list, name, id } = nextZip();
+  if (parcel?.id !== id) {
+    parcel = null;
+    const data = await zipUp(list, { read: 0, all: list.length });
+    packing = false;
+    if (!data) return status();
+    parcel = { id, file: new File([data], name, { type: 'application/zip' }) };
+  }
+  try {
+    await navigator.share({ files: [parcel.file] });
+    parcel = null; for (const { it } of list) it.zipped = true;
+    keep(list.map(f => f.it));
+  } catch (e) {
+    if (e.name === 'NotAllowedError') tell('The zip is ready. Tap Save Zip.');
+    else if (e.name !== 'AbortError') { parcel = null; say('The share sheet did not open. Try fewer photos at once.'); }
+  }
+  status();
+}
 
 /* ---- input ---- */
 const plain = l => [...l].map(file => ({ file, path: file.webkitRelativePath || file.name }));
@@ -881,7 +940,7 @@ for (const [id, by] of [['adds', 'more'], ['opts', 'set']]) $(id).addEventListen
 $('clear').onclick = () => { shut('opts'); $('sure').returnValue = 'no'; $('sure').showModal(); };
 $('sure').onclose = () => {
   if ($('sure').returnValue !== 'yes') return;
-  items.length = 0; queue = []; ignored = 0; browsing = false; known.clear(); $('list').textContent = ''; stopAll(); blank();
+  items.length = 0; queue = []; parcel = null; ignored = 0; browsing = false; known.clear(); $('list').textContent = ''; stopAll(); blank();
   say(''); stage(); status();
 };
 /* Leave one photo out, for instance because a repair in it is not wanted. Its file is not touched. */
