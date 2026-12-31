@@ -33,8 +33,7 @@
 @property --clear{syntax:"<number>";inherits:false;initial-value:1}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
-html{-webkit-text-size-adjust:100%}
-html{height:100%;background:var(--ground)}
+html{height:100%;background:var(--ground);-webkit-text-size-adjust:100%}
 /* Pinned to the window, so an iPhone cannot leave the page scrolled up under the notch after it is turned. */
 body{position:fixed;inset:0;margin:0;background:var(--ground);color:var(--label);font:1.0625rem/1.375rem -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
 h1,h2,p{margin:0}
@@ -506,7 +505,7 @@ function pump() {
   while (queue.length && !inline && waiting.size < limit) {
     const w = idle.pop() || spawn();
     if (!w) break;
-    const it = w.job = queue.shift(); it.worker = w; it.limit = limit; waiting.set(it.id, it); 
+    const it = w.job = queue.shift(); it.worker = w; it.limit = limit; waiting.set(it.id, it);
     if (it.step) { it.lost = it.give.length > 0; w.postMessage({ id: it.id, file: it.file, entry: it.entry, step: it.step, args: it.args }, it.give); }   // big things are handed over, not copied, so such a job has one chance
     else { w.postMessage({ id: it.id, file: it.file, entry: it.entry, dust: pattern.dust }); working(it); }
   }
@@ -550,8 +549,9 @@ function take(found, bad) {
   let twice = 0;
   for (const it of found) {
     if (!isJpeg(it)) { if (!base(it.path).startsWith('.')) ignored++; continue; }
-    if (known.has(key(it))) { twice++; continue; }
-    known.add(key(it)); it.id = nextId++; items.push(it); queue.push(it); row(it);
+    const k = key(it);
+    if (known.has(k)) { twice++; continue; }
+    known.add(k); it.id = nextId++; items.push(it); queue.push(it); row(it);
   }
   if (!items.length && ignored) { bad.push(`${ignored} file${ignored > 1 ? 's' : ''} ignored. Only JPEG photos can be cleaned.`); ignored = 0; }
   const again = !twice ? '' : twice === 1 ? '1 photo was already in the list.' : `${twice} photos were already in the list.`;
@@ -564,7 +564,7 @@ function finish(it, r) {
   if (r.out) it.out = new Blob([r.out], { type: 'image/jpeg' });
   row(it); status();
   /* Open on the first photo that is ready, and move on to one with repairs unless the person has started looking. */
-  if (!it.error && (!current || (browsing === false && !current.out && it.out))) show(it);
+  if (!it.error && (!current || (!browsing && !current.out && it.out))) show(it);
 }
 
 /* Start screen, new pattern or working screen. Focus moves along, since the button that had it is gone. */
@@ -587,7 +587,7 @@ const result = it => {
 };
 function row(it) {
   if (!it.li) {
-    it.li = document.createElement('li');
+    it.li = document.createElement('li'); it.li.photo = it;
     it.li.innerHTML = '<button class="pick"><span class="tile"></span><span><b></b><small></small></span></button>';
     it.li.querySelector('b').textContent = base(it.path);
     it.li.firstChild.title = it.path;
@@ -608,7 +608,7 @@ function row(it) {
 const unseen = [], THUMB = 132;
 let drawing = false;
 const seen = new IntersectionObserver(all => {
-  for (const { isIntersecting, target } of all) if (isIntersecting) { seen.unobserve(target); const it = items.find(i => i.li === target); if (it) unseen.push(it); }
+  for (const { isIntersecting, target } of all) if (isIntersecting) { seen.unobserve(target); unseen.push(target.photo); }
   thumbs();
 }, { root: null, rootMargin: '200px' });
 async function thumbs() {
@@ -734,8 +734,12 @@ function blank() {
   $('pic').hidden = true; $('idle').hidden = false; $('now').textContent = $('res').textContent = '';
   tools();
 }
-/* Which controls make sense for the photo on show. */
+/* Which controls make sense for the photo on show. Asked at every step of a drag or pinch, so the page is touched only if the answer is new. */
+let offered = '';
 function tools() {
+  const now = [!!current, !!current?.out, cam.k > 1, at, rings.length].join();
+  if (now === offered) return;
+  offered = now;
   $('orig').disabled = $('clean').disabled = $('marks').disabled = !current?.out;
   $('near').disabled = $('one').disabled = $('drop1').disabled = !current;
   const far = cam.k > 1;
@@ -951,9 +955,10 @@ const BATCH = 20, unsaved = () => pickable().filter(i => !i.saved);
 /* The button says how many photos it will save. */
 function saveLabel() {
   if (packing) return;
+  if (items.some(i => !i.done)) { $('all').textContent = 'Save All'; return; }
   const ready = pickable().length, left = unsaved().length, n = Math.min(BATCH, left || ready), photos = c => `${c} Photo${c === 1 ? '' : 's'}`;
   const zip = zipShares && zipping() && ready && nextZip();
-  $('all').textContent = items.some(i => !i.done) ? 'Save All' : !ready ? 'Nothing to Save'
+  $('all').textContent = !ready ? 'Nothing to Save'
     : zip ? !zip.list ? 'Save Again' : zip.of > 1 ? `Save Zip ${zip.n} of ${zip.of}` : parcel?.id === zip.id ? 'Save Zip' : `Save ${photos(ready)} as Zip`
     : !toPhotos || zipping() ? `Save ${photos(ready)}${ready > 1 || zipping() ? ' as Zip' : ''}`
     : left > BATCH || (left && left < ready) ? `Save Next ${n} (${left} Left)` : left ? `Save ${photos(left)}` : 'Save Again';
@@ -1063,7 +1068,8 @@ async function gather(files, to = heap) {
   if ($('ask2').hidden) return;
   const { found, bad } = await unpack(files), have = new Set([...heap, ...walls].map(key)); let other = 0;
   for (const it of found) {
-    if (!isJpeg(it)) { if (!base(it.path).startsWith('.')) other++; } else if (!have.has(key(it))) { have.add(key(it)); to.push(it); }
+    const k = key(it);
+    if (!isJpeg(it)) { if (!base(it.path).startsWith('.')) other++; } else if (!have.has(k)) { have.add(k); to.push(it); }
   }
   if (other) bad.push(`${other} file${other > 1 ? 's' : ''} ignored. Only JPEG photos can be used.`);
   say(bad.join(' ')); const top = $('teach').scrollTop; page('ask2'); $('teach').scrollTop = top;

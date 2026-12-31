@@ -42,6 +42,14 @@ test('re-encoding is lossless', () => {
   const a = make(sky), b = J.encode(J.decode(a));
   J.decode(a).planes.forEach((p, i) => assert.deepStrictEqual(p.coef, J.decode(b).planes[i].coef));
 });
+test('the quick ways to a middle value and a length are exact', () => {
+  const { middle, median, hypot } = Dust.parts;
+  for (let n = 0; n < 200; n++) {
+    const v = Float64Array.from({ length: n }, () => Math.round(rnd() * (n % 3 ? 1e6 : 5)) / 7), sorted = v.slice().sort(), k = rnd() * n | 0;   // every third with many alike
+    assert.strictEqual(median(v), n ? sorted[n >> 1] : 0); assert.strictEqual(middle(v.slice(), n, k), n ? sorted[k] : 0);
+    const a = (rnd() - .5) * 10 ** (n % 9), b = (rnd() - .5) * 100; assert(Math.abs(hypot(a, b) / Math.hypot(a, b) - 1) < 1e-15);
+  }
+});
 const settled = (b, mx, my) => { const x = Math.round(mx), y = Math.round(my); let m = 0; for (let j = -2; j < 3; j++) for (let i = -2; i < 3; i++) m += b[(y + j) * W + x + i] / 25; return m - 120 - y / 12; };
 for (const [N, least] of [[32, 300], [22, 180], [16, 100], [11, 50], [8, 20]]) test('removes dust from sky at f/' + N, () => {
   const shade = dust(N), src = make((x, y) => sky(x, y) * shade(x, y)), res = Dust.clean(src), a = lum(src), b = lum(res.bytes);

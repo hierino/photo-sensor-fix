@@ -16,7 +16,8 @@
 (function (root) {
 'use strict';
 const node = typeof module !== 'undefined' && module.exports;
-const J = node ? require('./jpeg.js') : root.DustJpeg, { REF, ASPECT, SHADOW, PROBES, View, aperture, shade, predict, probe: look, probeSize, support } = (node ? require('./dust.js') : root.Dust).parts;
+const J = node ? require('./jpeg.js') : root.DustJpeg, Dust = node ? require('./dust.js') : root.Dust;
+const { REF, ASPECT, SHADOW, PROBES, View, aperture, shade, predict, probe: look, probeSize, support, middle, median, hypot, clamp } = Dust.parts;
 const W = REF, H = REF / ASPECT, CELL = 10, CW = W / CELL, CH = H / CELL, NONE = -128, STEPS = 12;   // STEPS: of a stored z value, per unit
 
 const cfg = {
@@ -34,8 +35,8 @@ const cfg = {
   firm: { clear: 5, sure: 10, photos: 3, least: 3 },       // a pattern has at least this many specks that are beyond doubt. A sensor without dust gives none or one
   plain: 4,            // a place has been seen if a speck of this area, a middling one, would have stood out there
 };
-const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
-const middle = a => a.length ? a.slice().sort((x, y) => x - y)[a.length >> 1] : 0;
+/** For each column (or row) of the frame, the column (or row) of cells it is in. */
+const CELLS = Uint8Array.from({ length: W }, (_, i) => i / CELL);
 
 /* ---- 1. survey ---- */
 
@@ -58,7 +59,7 @@ function shrink(plane) {
   }
   for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
     const v = sum[i];
-    if (v > 251 || v < 10) blind[(y / CELL | 0) * CW + (x / CELL | 0)] += 1 / (CELL * CELL);
+    if (v > 251 || v < 10) blind[CELLS[y] * CW + CELLS[x]] += 1 / (CELL * CELL);
     L[i] = 100 * Math.log(Math.max(0, v) + 4);
   }
   return { L, blind };
@@ -77,15 +78,11 @@ function contrast(L, r) {
   }
   for (let y = q; y < H - q; y++) {
     const out = y * W;
-    for (const t of rows) {
-      const o = (y + t.y) * (W + 1), { a, b, c: e } = t;
-      for (let x = q; x < W - q; x++) {
-        let v = S[o + x + e + 1] - S[o + x - e];
-        if (b >= 0) v -= S[o + x + b + 1] - S[o + x - b];
-        v /= nr;
-        if (a >= 0) v -= (S[o + x + a + 1] - S[o + x - a]) / nc;
-        c[out + x] += v;
-      }
+    for (const { y: dy, a, b, c: e } of rows) {            // the disc lies inside the hole, and the hole inside the ring
+      const o = (y + dy) * (W + 1);
+      if (a >= 0) for (let x = q; x < W - q; x++) c[out + x] += (S[o + x + e + 1] - S[o + x - e] - (S[o + x + b + 1] - S[o + x - b])) / nr - (S[o + x + a + 1] - S[o + x - a]) / nc;
+      else if (b >= 0) for (let x = q; x < W - q; x++) c[out + x] += (S[o + x + e + 1] - S[o + x - e] - (S[o + x + b + 1] - S[o + x - b])) / nr;
+      else for (let x = q; x < W - q; x++) c[out + x] += (S[o + x + e + 1] - S[o + x - e]) / nr;
     }
   }
   /* At the edges part of the ring is missing. What is left is off-centre, so a sky that gets darker towards the edge would look like dust: allow for that slope. */
@@ -102,12 +99,17 @@ function contrast(L, r) {
   }
   const edge = (x, y) => {
     let sc = 0, kc = 0, xc = 0, yc = 0, sr = 0, kr = 0, xr = 0, yr = 0;
-    const run = (o, lo, hi) => { lo = Math.max(0, lo); hi = Math.min(W - 1, hi); return hi < lo ? [0, 0, 0] : [S[o + hi + 1] - S[o + lo], hi - lo + 1, (lo + hi) / 2 - x]; };
     for (const t of rows) {
       const Y = y + t.y; if (Y < 0 || Y >= H) continue;
       const o = Y * (W + 1);
-      if (t.a >= 0) { const [s, k, m] = run(o, x - t.a, x + t.a); sc += s; kc += k; xc += k * m; yc += k * t.y; }
-      for (const [lo, hi] of t.b < 0 ? [[x - t.c, x + t.c]] : [[x - t.c, x - t.b - 1], [x + t.b + 1, x + t.c]]) { const [s, k, m] = run(o, lo, hi); sr += s; kr += k; xr += k * m; yr += k * t.y; }
+      if (t.a >= 0) {
+        const lo = Math.max(0, x - t.a), hi = Math.min(W - 1, x + t.a), k = hi - lo + 1;
+        sc += S[o + hi + 1] - S[o + lo]; kc += k; xc += k * ((lo + hi) / 2 - x); yc += k * t.y;
+      }
+      for (let side = t.b < 0 ? 1 : 0; side < 2; side++) {  // left and right of the hole, or straight across
+        const lo = Math.max(0, side && t.b >= 0 ? x + t.b + 1 : x - t.c), hi = Math.min(W - 1, side ? x + t.c : x - t.b - 1), k = hi - lo + 1;
+        if (k > 0) { sr += S[o + hi + 1] - S[o + lo]; kr += k; xr += k * ((lo + hi) / 2 - x); yr += k * t.y; }
+      }
     }
     const gx = x < q ? left[y] : x >= W - q ? right[y] : 0, gy = y < q ? top[x] : y >= H - q ? bottom[x] : 0;
     return sr / kr - sc / kc - gx * (xr / kr - xc / kc) - gy * (yr / kr - yc / kc);
@@ -127,16 +129,19 @@ function soften(a, w, h, sigma) {
 }
 /** The median of the cells around each one, which a big speck, being smaller than that, cannot move much. */
 function usual(a) {
-  const near = [];
+  const near = new Float64Array(49);
   return a.map((_, i) => {
-    const x = i % CW, y = i / CW | 0; near.length = 0;
-    for (let Y = Math.max(0, y - 3); Y <= Math.min(CH - 1, y + 3); Y++) for (let X = Math.max(0, x - 3); X <= Math.min(CW - 1, x + 3); X++) near.push(a[Y * CW + X]);
-    return near.sort((p, q) => p - q)[near.length >> 1];
+    const x = i % CW, y = i / CW | 0; let n = 0;
+    for (let Y = Math.max(0, y - 3); Y <= Math.min(CH - 1, y + 3); Y++) for (let X = Math.max(0, x - 3); X <= Math.min(CW - 1, x + 3); X++) near[n++] = a[Y * CW + X];
+    return middle(near, n);
   });
 }
+/** For each column (or row): the cell whose middle it is past, out of n, and how far it is on the way to the next. */
+const steps = n => { const at = new Uint8Array(n * CELL), part = new Float64Array(n * CELL); for (let x = 0; x < at.length; x++) { const X = clamp((x + 0.5) / CELL - 0.5, 0, n - 1); at[x] = Math.min(n - 2, X | 0); part[x] = X - at[x]; } return { at, part }; };
+const ACROSS = steps(CW), DOWN = steps(CH);
 /** A value between the middles of cells. */
 const between = (a, x, y) => {
-  const X = clamp((x + 0.5) / CELL - 0.5, 0, CW - 1), Y = clamp((y + 0.5) / CELL - 0.5, 0, CH - 1), i = Math.min(CW - 2, X | 0), j = Math.min(CH - 2, Y | 0), u = X - i, v = Y - j, o = j * CW + i;
+  const u = ACROSS.part[x], v = DOWN.part[y], o = DOWN.at[y] * CW + ACROSS.at[x];
   return (a[o] * (1 - u) + a[o + 1] * u) * (1 - v) + (a[o + CW] * (1 - u) + a[o + CW + 1] * u) * v;
 };
 
@@ -147,15 +152,15 @@ function survey(bytes) {
   if (ratio < 1) return { skipped: 'turned upright by another program' };          // which way round the sensor was is anyone's guess
   if (img.width < 1000) return { skipped: 'too small' };
   if (Y.sx * Y.sy !== 1) return { skipped: 'stored in an unusual way' };
-  const fnum = aperture(img), { L, blind } = shrink({ w: img.width, ht: img.height, read: (x, y, w, h) => Y.read(x, y, w, h) });
+  const fnum = aperture(img), { L, blind } = shrink(Y);
   /* What the scenery looks like in rough outline, to recognise the same view taken twice. */
   const scene = new Float32Array(CW * CH);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) scene[(y / CELL | 0) * CW + (x / CELL | 0)] += L[y * W + x] / (CELL * CELL);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) scene[CELLS[y] * CW + CELLS[x]] += L[y * W + x] / (CELL * CELL);
   const broad = soften(scene, CW, CH, 2); for (let i = 0; i < scene.length; i++) scene[i] -= broad[i];
   const layers = [];
   for (const R of fnum ? [SHADOW / fnum] : [2.6, 5, 9]) {  // without an f-number, try a small, a middling and a wide shadow
     const r = Math.min(8, probeSize(R)), c = contrast(L, r), rough = new Float32Array(CW * CH);
-    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) rough[(y / CELL | 0) * CW + (x / CELL | 0)] += Math.sqrt(Math.abs(c[i])) / (CELL * CELL);
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) rough[CELLS[y] * CW + CELLS[x]] += Math.sqrt(Math.abs(c[i])) / (CELL * CELL);
     /* The usual size of c around here (a mean of roots is steadier than a mean square). A big speck must not count as noise itself, hence the limit. */
     const around = soften(usual(rough), CW, CH, 0.8), noise = soften(rough, CW, CH, 1.4).map((v, i) => Math.max(0.06, Math.min(v, 1.6 * around[i]) ** 2 / 0.676));
     const quiet = noise.map((_, i) => {
@@ -165,7 +170,7 @@ function survey(bytes) {
     });
     const z = new Int8Array(W * H);
     for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++)
-      z[i] = quiet[(y / CELL | 0) * CW + (x / CELL | 0)] ? Math.round(clamp(c[i] / between(noise, x, y), -10.5, 10.5) * STEPS) : NONE;
+      z[i] = quiet[CELLS[y] * CW + CELLS[x]] ? Math.round(clamp(c[i] / between(noise, x, y), -10.5, 10.5) * STEPS) : NONE;
     layers.push({ z, noise, quiet, r, R });
   }
   return { fnum, scene, layers };
@@ -183,13 +188,13 @@ const track = (n, s, d) => Int32Array.from({ length: n }, (_, i) => { const v = 
 class Pile {
   constructor(layers = [], shifts) { this.num = new Float32Array(W * H); this.den = new Float32Array(W * H); layers.forEach((l, i) => this.add(l, shifts?.[i])); }
   add(l, [dx, dy] = [0, 0]) {
-    const { num, den } = this, X = track(W, l.stretch, dx), Y = track(H, l.stretch, dy), g = perArea(l), w = l.noise.map(n => g / n), { z } = l;
+    const { num, den } = this, X = track(W, l.stretch, dx), Y = track(H, l.stretch, dy), g = perArea(l), w = l.noise.map(n => g / n), { z } = l, column = X.map(v => v / CELL);   // column: of cells
     for (let y = 0, i = 0; y < H; y++) {
-      const o = Y[y] * W, oc = (Y[y] / CELL | 0) * CW;
+      const o = Y[y] * W, oc = CELLS[Y[y]] * CW;
       if (Y[y] < 0) { i += W; continue; }
       for (let x = 0; x < W; x++, i++) {
         const v = X[x] < 0 ? NONE : z[o + X[x]]; if (v === NONE) continue;
-        const k = w[oc + (X[x] / CELL | 0)]; num[i] += k * clamp(v, -8 * STEPS, 8 * STEPS); den[i] += k * k;
+        const k = w[oc + column[x]]; num[i] += k * clamp(v, -8 * STEPS, 8 * STEPS); den[i] += k * k;
       }
     }
   }
@@ -227,7 +232,7 @@ const spot = (l, p, s = l.stretch) => {
   const x = Math.round((p.x - (W - 1) / 2) * s + (W - 1) / 2), y = Math.round((p.y - (H - 1) / 2) * s + (H - 1) / 2);
   return x < 0 || y < 0 || x >= W || y >= H || l.z[y * W + x] === NONE ? -1 : y * W + x;
 };
-const cellOf = i => ((i / W | 0) / CELL | 0) * CW + (i % W / CELL | 0);
+const cellOf = i => CELLS[i / W | 0] * CW + CELLS[i % W];
 /** The stretch that lines a layer up best with the pile. The layer's own part in the pile, if it is in it, has no say. */
 function lineUp(l, pile, list) {
   const g = perArea(l), marks = [];
@@ -258,7 +263,7 @@ function profile(l) {
 function wipe(l, p) {
   const t = l.gone, q = t.length - 2, cx = (p.x - (W - 1) / 2) * l.stretch + (W - 1) / 2, cy = (p.y - (H - 1) / 2) * l.stretch + (H - 1) / 2, g = perArea(l) * p.weight * STEPS;
   for (let y = Math.max(0, Math.ceil(cy - q)); y <= Math.min(H - 1, cy + q); y++) for (let x = Math.max(0, Math.ceil(cx - q)); x <= Math.min(W - 1, cx + q); x++) {
-    const d = Math.hypot(x - cx, y - cy), o = y * W + x; if (d >= q || l.z[o] === NONE) continue;
+    const d = hypot(x - cx, y - cy), o = y * W + x; if (d >= q || l.z[o] === NONE) continue;
     const k = d | 0; l.z[o] = clamp(Math.round(l.z[o] - g / l.noise[cellOf(o)] * (t[k] + (t[k + 1] - t[k]) * (d - k))), -127, 127);
   }
 }
@@ -281,7 +286,7 @@ function combine(photos, passes = 3) {
   const list = pile => peaks(pile.total(), 4).slice(0, 250);
   /** Start from the clearest photo and add the rest one by one, each lined up with those before it. */
   const grow = start => {
-    let pile = new Pile(), sum = 0; const layers = [];
+    const pile = new Pile(), layers = []; let sum = 0;
     for (const p of queue) {
       const marks = layers.length ? list(pile) : [];
       const tries = p.layers.map(l => layers.length ? lineUp({ ...l, stretch: 0 }, pile, marks) : { stretch: 1, score: l === start ? 1 : 0 }), k = tries.reduce((b, t, i) => t.score > tries[b].score ? i : b, 0);
@@ -293,7 +298,7 @@ function combine(photos, passes = 3) {
   for (let pass = 0; pass < passes; pass++) {
     const marks = list(pile); if (marks.length < 3) break;
     for (const l of layers) Object.assign(l, lineUp(l, pile, marks));
-    const usual = middle(layers.map(l => l.stretch)); for (const l of layers) l.stretch /= usual;
+    const usual = median(layers.map(l => l.stretch)); for (const l of layers) l.stretch /= usual;
     pile = new Pile(layers);
   }
   /** The places that stand out more than chance explains. */
@@ -324,10 +329,10 @@ function combine(photos, passes = 3) {
     for (const l of layers) l.gone = profile(l);
     for (const p of first) {
       let a = 0, b = 0, full = 0;
-      const parts = layers.map(l => { const o = spot(l, p); return o < 0 ? null : { l, v: l.z[o] / STEPS, w: perArea(l) / l.noise[cellOf(o)] }; }).filter(Boolean), plain = parts.filter(t => t.v < 10);
+      const parts = layers.map(l => { const o = spot(l, p); return o < 0 ? null : { v: l.z[o] / STEPS, w: perArea(l) / l.noise[cellOf(o)] }; }).filter(Boolean), plain = parts.filter(t => t.v < 10);
       for (const { v, w } of plain.length ? plain : parts) { a += v * w; b += w * w; }
       p.weight = b ? Math.max(0, a / b) : 0;
-      for (const { l, v, w } of parts) if (v >= 10) full = Math.max(full, v / w);
+      for (const { v, w } of parts) if (v >= 10) full = Math.max(full, v / w);
       if (full > p.weight) p.weight = full;
       for (const l of layers) wipe(l, p);
     }

@@ -20,24 +20,30 @@ const DCT = new Float64Array(64);
 for (let u = 0; u < 8; u++) for (let x = 0; x < 8; x++)
   DCT[u * 8 + x] = (u ? 0.5 : Math.SQRT1_2 / 2) * Math.cos((2 * x + 1) * u * Math.PI / 16);
 
-const tmp = new Float64Array(64);
-/** Block at coef[o...], dequantised by q, to pixels. Most coefficients are zero, so only the others are added up. */
-function idct(coef, o, q, out) {
+/** For each zigzag place, the most that u + v can be up to there: the diagonal it is on. */
+const DIAGONAL = Uint8Array.from({ length: 64 }, (_, i) => { let d = 0; for (let k = 0; k <= i; k++) d = Math.max(d, (ZZ[k] >> 3) + (ZZ[k] & 7)); return d; });
+
+/** Block at coef[o...], dequantised by q, to pixels. Most coefficients are zero, so only the others are added up; none is set beyond zigzag place `last`. */
+function idct(coef, o, q, out, last) {
+  if (!last) { out.fill(coef[o] * q[0] * DCT[0] * DCT[0]); return; }   // one flat tone
   out.fill(0);
-  for (let v = 0; v < 64; v += 8) {
-    let any = false;
-    for (let u = 0; u < 8; u++) {
-      if (!coef[o + v + u]) continue;
-      const c = coef[o + v + u] * q[v + u];
-      if (!any) { any = true; for (let x = 0; x < 8; x++) tmp[x] = c * DCT[u * 8 + x]; }
-      else for (let x = 0; x < 8; x++) tmp[x] += c * DCT[u * 8 + x];
+  for (let far = DIAGONAL[last], v = 0; v < 8 && v <= far; v++) {
+    const row = v * 8, most = Math.min(7, far - v);
+    let any = false, a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0;                    // the row's own transform, x = 0 to 7
+    for (let u = 0; u <= most; u++) {
+      const n = coef[o + row + u];
+      if (!n) continue;
+      const k = n * q[row + u], t = u * 8;
+      any = true;
+      a += k * DCT[t]; b += k * DCT[t + 1]; c += k * DCT[t + 2]; d += k * DCT[t + 3]; e += k * DCT[t + 4]; f += k * DCT[t + 5]; g += k * DCT[t + 6]; h += k * DCT[t + 7];
     }
-    if (any) for (let y = 0; y < 8; y++) {
-      const k = DCT[v + y];
-      for (let x = 0; x < 8; x++) out[y * 8 + x] += tmp[x] * k;
+    if (any) for (let y = 0, i = 0; y < 8; y++, i += 8) {
+      const k = DCT[row + y];
+      out[i] += a * k; out[i + 1] += b * k; out[i + 2] += c * k; out[i + 3] += d * k; out[i + 4] += e * k; out[i + 5] += f * k; out[i + 6] += g * k; out[i + 7] += h * k;
     }
   }
 }
+const tmp = new Float64Array(64);
 function fdct(src, out) {
   for (let y = 0; y < 8; y++) for (let u = 0; u < 8; u++) {
     let s = 0;
@@ -71,7 +77,8 @@ class Plane {
   read(x0, y0, w, h) {
     const out = new Float32Array(w * h), p = new Float64Array(64);
     for (let by = y0 >> 3; by <= (y0 + h - 1) >> 3; by++) for (let bx = x0 >> 3; bx <= (x0 + w - 1) >> 3; bx++) {
-      idct(this.coef, (by * this.stride + bx) * 64, this.q, p);
+      const b = by * this.stride + bx;
+      idct(this.coef, b * 64, this.q, p, this.last[b]);
       const left = Math.max(0, x0 - bx * 8), right = Math.min(8, x0 + w - bx * 8), end = Math.min(8, y0 + h - by * 8);
       for (let y = Math.max(0, y0 - by * 8); y < end; y++)
         for (let x = left, o = (by * 8 + y - y0) * w + bx * 8 - x0; x < right; x++) out[o + x] = p[y * 8 + x] + 128;
@@ -264,8 +271,8 @@ function decodeScan(img, b, p, comps, progressive, restart, ss, se, ah, al) {
     const nudge = z => { if (bits(1) && !(co[z] & p1)) co[z] += co[z] >= 0 ? p1 : m1; };
     if (!eobrun) for (; i <= se; i++) {
       const rs = sym(k.ac);
-      let r = rs >> 4, s = rs & 15, v = 0;
-      if (s) v = bits(1) ? p1 : m1;
+      let r = rs >> 4, v = 0;
+      if (rs & 15) v = bits(1) ? p1 : m1;
       else if (r < 15) { eobrun = (1 << r) + bits(r); break; }
       for (; i <= se; i++) {
         const z = o + ZZ[i];
@@ -390,7 +397,7 @@ function encode(img) {
   tables.forEach((t, i) => { if (t) { code.set(t.code, i * 256); size.set(t.len, i * 256); } });
   let acc = 0, nb = 0;
   const push = (v, k) => {
-    acc = (acc << k) | v; nb += k;                         // k <= 16, nb < 8 beforehand
+    acc = (acc << k) | v; nb += k;                         // k <= 24, nb < 8 beforehand
     while (nb >= 8) {
       const x = (acc >> (nb - 8)) & 255; nb -= 8;
       out[n++] = x; if (x === 255) out[n++] = 0;
@@ -400,9 +407,8 @@ function encode(img) {
   for (const count of rows()) {
     room(count * 8);                                       // at most 4 bytes an entry, each perhaps followed by a zero
     for (let i = 0; i < count; i++) {
-      const e = list[i], v = e >> 10, k = e & 15;
-      push(code[e & 1023], size[e & 1023]);
-      if (k) push(v < 0 ? v + (1 << k) - 1 : v, k);
+      const e = list[i], k = e & 15, c = code[e & 1023], l = size[e & 1023], v = (e >> 10) + (e < 0 ? (1 << k) - 1 : 0);   // v: the k bits after the code
+      if (k + l <= 24) push(c << k | v, k + l); else { push(c, l); push(v, k); }
     }
   }
   if (nb) push((1 << (8 - nb)) - 1, 8 - nb);
