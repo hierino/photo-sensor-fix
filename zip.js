@@ -43,7 +43,9 @@ const Zip = (() => {
         time: +new Date(1980 + (day >> 9), (day >> 5 & 15) - 1, day & 31, t >> 11, t >> 5 & 63, (t & 31) * 2),
       };
       for (let f = q + 46 + n, end = f + x; f + 4 <= end; f += 4 + d.getUint16(f + 2, true)) {
-        if (d.getUint16(f, true) !== 1) continue;                               // the 64-bit sizes, only those that need it
+        const id = d.getUint16(f, true);
+        if (id === 0x5455 && d.getUint16(f + 2, true) > 4 && d.getUint8(f + 4) & 1) e.time = d.getInt32(f + 5, true) * 1000;   // to the second, in any time zone
+        if (id !== 1) continue;                                                 // the 64-bit sizes, only those that need it
         let g = f + 4;
         for (const k of ['size', 'packed', 'at']) if (e[k] === 0xFFFFFFFF) { e[k] = big(d, g); g += 8; }
       }
@@ -71,15 +73,18 @@ const Zip = (() => {
     const parts = [], dir = []; let off = 0;
     for (const { path, time, read } of files) {
       const blob = await read(), b = new Uint8Array(await blob.arrayBuffer()), name = new TextEncoder().encode(path), d = new Date(time);
+      /* The zip's own time is local and to 2 seconds; this one is exact. */
+      const secs = Math.floor(time / 1000), exact = new DataView(new ArrayBuffer(secs === (secs | 0) ? 9 : 0));
+      if (exact.byteLength) { exact.setUint16(0, 0x5455, true); exact.setUint16(2, 5, true); exact.setUint8(4, 1); exact.setInt32(5, secs, true); }
       const h = new DataView(new ArrayBuffer(26));
       h.setUint16(0, 20, true); h.setUint16(2, 0x800, true);
       h.setUint16(6, d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1, true);
       h.setUint16(8, Math.max(0, d.getFullYear() - 1980) << 9 | d.getMonth() + 1 << 5 | d.getDate(), true);
-      h.setUint32(10, crc(b), true); h.setUint32(14, b.length, true); h.setUint32(18, b.length, true); h.setUint16(22, name.length, true);
-      parts.push('PK\x03\x04', h.buffer, name, blob);
+      h.setUint32(10, crc(b), true); h.setUint32(14, b.length, true); h.setUint32(18, b.length, true); h.setUint16(22, name.length, true); h.setUint16(24, exact.byteLength, true);
+      parts.push('PK\x03\x04', h.buffer, name, exact.buffer, blob);
       const t = new DataView(new ArrayBuffer(14)); t.setUint32(10, off, true);
-      dir.push('PK\x01\x02', new Uint8Array([20, 0]), h.buffer, t.buffer, name);
-      off += 30 + name.length + b.length;
+      dir.push('PK\x01\x02', new Uint8Array([20, 0]), h.buffer, t.buffer, name, exact.buffer);
+      off += 30 + name.length + exact.byteLength + b.length;
     }
     const central = new Blob(dir), e = new DataView(new ArrayBuffer(18));
     e.setUint16(4, files.length, true); e.setUint16(6, files.length, true); e.setUint32(8, central.size, true); e.setUint32(12, off, true);

@@ -408,29 +408,34 @@ function encode(img) {
   if (nb) push((1 << (8 - nb)) - 1, 8 - nb);
   put([0xFF, 0xD9]);
 
-  const shift = n - img.tail;
-  put(img.bytes.subarray(img.tail));                       // embedded previews after the main image
+  const end = n;
+  if (img.tail < img.bytes.length) {                       // embedded previews and notes after the main image
+    // They stay at the same place in the file, with zeros in the gap: maker notes point there in ways only the maker knows.
+    if (n < img.tail) { room(img.tail - n); out.fill(0, n, img.tail); n = img.tail; }
+    put(img.bytes.subarray(img.tail));
+  }
   out = out.slice(0, n);
-  if (shift && img.tail < img.bytes.length) fixMpf(out, shift, img.tail);
+  if (end !== n) try { fixMpf(out, end, img.tail); } catch { /* a damaged index is kept as it was */ }
   return out;
 }
 
-/** Multi-Picture files index their trailing previews by offset; keep that index true. */
-function fixMpf(b, shift, oldLen) {
+/** Multi-Picture files index their trailing previews by offset; keep that index true. The main image ended at oldLen and now ends at `end`. */
+function fixMpf(b, end, oldLen) {
+  const shift = Math.max(0, end - oldLen);                 // how far the previews moved
   const dv = new DataView(b.buffer, b.byteOffset, b.length);
   for (let p = 2; b[p] === 0xFF && b[p + 1] !== 0xDA;) {
     const len = dv.getUint16(p + 2);
     if (b[p + 1] === 0xE2 && b[p + 4] === 0x4D && b[p + 5] === 0x50 && b[p + 6] === 0x46 && b[p + 7] === 0) {
-      const t = p + 8, le = b[t] === 0x49, end = p + 2 + len;
+      const t = p + 8, le = b[t] === 0x49, stop = p + 2 + len;
       const ifd = t + dv.getUint32(t + 4, le);
       for (let i = 0, k = dv.getUint16(ifd, le); i < k; i++) {
         const e = ifd + 2 + i * 12;
         if (dv.getUint16(e, le) !== 0xB002) continue;
         const cnt = dv.getUint32(e + 4, le), at = t + dv.getUint32(e + 8, le);
-        for (let j = 0; j + 16 <= cnt && at + j + 16 <= end; j += 16) {
+        for (let j = 0; j + 16 <= cnt && at + j + 16 <= stop; j += 16) {
           const size = dv.getUint32(at + j + 4, le), off = dv.getUint32(at + j + 8, le);
           if (off) dv.setUint32(at + j + 8, off + shift, le);
-          else if (size === oldLen) dv.setUint32(at + j + 4, size + shift, le);
+          else if (size) dv.setUint32(at + j + 4, size === oldLen ? end : size + shift, le);   // some count the gap before the first preview too
         }
       }
     }

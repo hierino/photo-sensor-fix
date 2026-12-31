@@ -81,18 +81,33 @@ test('dust lost in texture is left alone', () => {
   const shade = dust(22), s = make((x, y) => grid[(y / 3 | 0) * 700 + (x / 3 | 0)] * shade(x, y));
   assert.strictEqual(Dust.clean(s).bytes, s);
 });
-test('previews embedded after the image stay reachable', () => {
+test('what follows the image stays reachable, whether the image shrinks or grows', () => {
   const mpf = [0xFF, 0xE2, 0, 0, 77, 80, 70, 0, 77, 77, 0, 42, 0, 0, 0, 8, 0, 1, 0xB0, 2, 0, 7, 0, 0, 0, 32, 0, 0, 0, 26, 0, 0, 0, 0,
     0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0];
   mpf[3] = mpf.length - 2;
-  const preview = [0xFF, 0xD8, 0xFF, 0xD9];
-  const shade = dust(22), s = Buffer.from(make((x, y) => sky(x, y) * shade(x, y), [Uint8Array.from(mpf)], preview));
-  const base = 2 + 8, at = base + 26, main = s.length - 4;  // TIFF header follows SOI + marker + length + "MPF\0"
-  s.writeUInt32BE(main, at + 4); s.writeUInt32BE(main - base, at + 16 + 8);
-  const out = Buffer.from(Dust.clean(s).bytes);
-  assert.notStrictEqual(out.length, s.length);
-  assert.strictEqual(out.readUInt32BE(at + 4), out.length - 4);
-  assert.deepStrictEqual([...out.subarray(base + out.readUInt32BE(at + 24))], preview);
+  const preview = [0xFF, 0xD8, 0xFF, 0xD9], base = 2 + 8, at = base + 26;   // TIFF header follows SOI + marker + length + "MPF\0"
+  const shade = dust(22), tight = Buffer.from(make((x, y) => sky(x, y) * shade(x, y), [Uint8Array.from(mpf)], preview));
+  const index = b => { b.writeUInt32BE(b.length - 4, at + 4); b.writeUInt32BE(b.length - 4 - base, at + 16 + 8); return b; };
+  const check = (out, end) => {
+    assert.strictEqual(out.readUInt32BE(at + 4), end); assert.strictEqual(out.readUInt16BE(end - 2), 0xFFD9);
+    assert.deepStrictEqual([...out.subarray(base + out.readUInt32BE(at + 24))], preview);
+  };
+  // stored loosely, as cameras do: here with filler before the end marker
+  const loose = index(Buffer.concat([tight.subarray(0, -6), Buffer.alloc(50000, 255), tight.subarray(-6)])), out = Buffer.from(Dust.clean(loose).bytes);
+  assert(!out.equals(loose)); assert.strictEqual(out.length, loose.length);   // nothing has moved, so the maker's own pointers hold too
+  assert(out.subarray(-5000, -4).every(b => !b)); check(out, J.decode(out).tail);
+  const img = J.decode(index(tight)); img.planes[0].applyDelta(0, 0, 400, 400, Float32Array.from({ length: 160000 }, () => rnd() * 90));
+  const big = Buffer.from(J.encode(img)); assert(big.length > tight.length); check(big, big.length - 4);
+  // a damaged index does not cost the photo
+  loose.writeUInt32BE(0xFFFFFFF0, base + 4); assert(Dust.clean(loose).spots.length);
+});
+test('every note in the header is kept, byte for byte and in order', () => {
+  const seg = (m, name, n) => { const b = Buffer.alloc(n, 7); b[0] = 0xFF; b[1] = m; b.writeUInt16BE(n - 2, 2); b.write(name, 4, 'latin1'); return Uint8Array.from(b); };
+  const notes = [seg(0xE0, 'JFIF\0', 18), seg(0xE1, 'Exif\0\0II*\0', 65537), seg(0xE1, 'http://ns.adobe.com/xap/1.0/\0', 900), seg(0xE1, 'http://ns.adobe.com/xmp/extension/\0', 65537),
+    seg(0xE2, 'ICC_PROFILE\0', 3000), seg(0xED, 'Photoshop 3.0\0', 400), seg(0xEF, 'maker', 50), seg(0xFE, 'a comment', 40)];
+  const shade = dust(16), src = make((x, y) => sky(x, y) * shade(x, y), notes), r = Dust.clean(src);
+  assert(r.spots.length); const all = Buffer.concat(notes);
+  assert(Buffer.from(r.bytes).subarray(2, 2 + all.length).equals(all));
 });
 test('a photo that stores brightness coarser than colour is left alone', () => {
   const s = make(sky, [], [], [1, 2, 2]); assert.strictEqual(Dust.clean(s).bytes, s);
@@ -113,6 +128,14 @@ test('zips are read and written faithfully', async () => {   // a zip as other p
   await assert.rejects(Zip.open({ ...e, locked: true }), /password/);
   await assert.rejects(Zip.list(new Blob([plain.subarray(0, plain.length >> 1)])), /not a zip/);
 });
+test('file times survive a zip to the second, and in any time zone', async () => {
+  const Zip = require('./zip.js'), read = async () => new Blob(['x']);
+  for (const time of [+new Date(2024, 4, 6, 7, 8, 11, 500), Date.UTC(1975, 0, 1)]) {
+    const zip = await Zip.pack([{ path: 'a.jpg', time, read }, { path: 'b.jpg', time, read }]), [a, b] = await Zip.list(zip);
+    assert.strictEqual(a.time, Math.floor(time / 1000) * 1000); assert.strictEqual(b.time, a.time); assert.strictEqual(Buffer.from(await Zip.open(b)).toString(), 'x');
+  }
+  const [far] = await Zip.list(await Zip.pack([{ path: 'a.jpg', time: +new Date(2050, 0, 1), read }])); assert.strictEqual(far.time, +new Date(2050, 0, 1));   // too late for the exact kind
+});
 test('zip checksums are right', async () => {                // at every length, since they are worked out 8 bytes at a time
   const Zip = require('./zip.js');
   for (const n of [0, 1, 7, 8, 9, 1000, 65537]) {
@@ -131,6 +154,7 @@ test('a folder comes out the same one at a time or several at once, and nothing 
     assert.strictEqual(many.stdout.replaceAll(at('many'), ''), one.stdout.replaceAll(at('one'), '')); assert.strictEqual(many.stderr, one.stderr);
     assert.match(many.stdout, /4 photos, 2 cleaned, 1 unchanged, 1 failed/); assert.strictEqual(many.status, 1);
     for (const f of ['1.jpg', '2.jpg', 'sub/1.jpg']) assert(fs.readFileSync(at('many/' + f)).equals(fs.readFileSync(at('one/' + f))));
+    for (const f of ['1.jpg', '2.jpg']) assert.strictEqual(Math.round(fs.statSync(at('many/' + f)).mtimeMs), Math.round(fs.statSync(at('in/' + f)).mtimeMs));
     assert(fs.readFileSync(at('many/1.jpg')).equals(Buffer.from(Dust.clean(dusty).bytes))); assert(!fs.existsSync(at('many/3.jpg')));
     assert.match(run(at('in/1.jpg'), '-o', at('in')).stderr, /would overwrite/); assert(fs.readFileSync(at('in/1.jpg')).equals(Buffer.from(dusty)));
     // the folder one is in, with a link that leads nowhere and a hidden file

@@ -34,9 +34,16 @@ The page is plain files with no server side, so any static host works. With GitH
 2. Works out how dust looks in this photo. The same speck is small and dark at f/22 but wide and faint at f/8, so all the specks are compared together to find the shadow size, and a slight stretch of the pattern that depends on the lens. The f-number stored in the photo is used as a hint, not relied on. If the pattern as a whole does not show, the photo is left alone.
 3. Repairs a position only if there is a dark spot there of about the size and darkness that speck should have, and it stands out from its surroundings. Spots hidden by grass, trees or rock are left alone.
 4. Repairs it. A wide, faint shadow is brightened by exactly the light the dust took, which keeps the photo's own detail and grain. A small, dark spot is replaced with matching pixels from right beside it, blended so gradients and edges carry on through.
-5. Writes the JPEG back without recompressing it. Blocks with no repair are identical to the original, as are EXIF, colour profile and embedded previews. A photo with nothing to repair is copied byte for byte.
+5. Writes the JPEG back without recompressing it. Blocks with no repair are identical to the original. A photo with nothing to repair is copied byte for byte.
 
-Cleaned files can be up to about 20% smaller. That is tighter lossless packing, not lost quality.
+Cleaned files can be up to about 20% smaller. That is tighter lossless packing, not lost quality. A photo with a preview stored after the image, as many cameras do, keeps its size: the preview stays exactly where the camera's notes say it is.
+
+## What is kept with a photo
+
+Everything the camera or an editor wrote in the file: date and time, camera, lens, exposure, location, the maker's own notes, captions, ratings, copyright, colour profile and previews. It is copied as it is, not read and rewritten, so nothing depends on this tool knowing a camera. This holds however photos are added or saved.
+
+- **The file's own date** (what a folder shows as "modified") is kept in zips, in the share sheet and by `clean.js`. A browser gives a photo downloaded by itself today's date, and a page cannot change that. The date taken, inside the photo, is right either way.
+- **Location on an iPhone:** iOS can remove it before the page gets the photo. In the photo picker, tap **Options** and make sure **Location** is on.
 
 ## Limits
 
