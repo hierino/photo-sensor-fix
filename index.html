@@ -106,6 +106,7 @@ button:disabled{cursor:default}
 .card .picks{justify-content:flex-start;margin-top:14px;gap:8px}
 .count{margin-top:12px!important;color:var(--label)!important;font-variant-numeric:tabular-nums}
 #called{display:block;width:100%;min-height:44px;margin-top:8px;padding:8px 14px;border:0;border-radius:12px;background:var(--fill);color:var(--label);font:inherit}
+label.card.item{padding:12px 16px}
 .wide{width:100%;min-height:50px}
 #teach progress{width:100%;margin:14px 0 6px}
 #plan{display:block;width:100%;margin:14px 0 4px;border-radius:12px;background:linear-gradient(var(--sky),var(--sky-2));fill:var(--speck)}
@@ -285,6 +286,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
       <p class="count" id="walls" aria-live="polite" hidden></p>
       <div class="picks"><button class="btn" id="wallFile"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add White Wall Photo</button></div>
     </div>
+    <label class="card item" id="fastBox2"><span>Full Speed<small id="fastText2"></small></span><input type="checkbox" role="switch" id="fast2"></label>
     <button class="btn main wide" id="find">Find Pattern</button>
   </div>
   <div id="busy" class="card" hidden>
@@ -463,16 +465,17 @@ let queue = [], spawned = 0, inline = false, inlineBusy = false, works = false;
 /* How many photos to work on at once. Each needs its own core and, at 24 megapixels, about 350 MB. */
 const CORES = navigator.hardwareConcurrency || 2, USUAL = phone ? 1 : Math.max(1, Math.min(3, CORES >> 1)), FULL = Math.min(16, CORES - 1);
 let limit = USUAL;
-$('fastBox').hidden = phone || FULL <= USUAL;
-$('fastText').textContent = `Checks ${FULL} photos at once. For a powerful computer.`;
+$('fastBox').hidden = $('fastBox2').hidden = phone || FULL <= USUAL;
+$('fastText').textContent = $('fastText2').textContent = `Checks ${FULL} photos at once. For a powerful computer.`;
 try { $('fast').checked = localStorage.getItem('full-speed') === '1'; } catch {}
-const speed = () => { limit = !$('fastBox').hidden && $('fast').checked ? FULL : USUAL; };
+const speed = () => { $('fast2').checked = $('fast').checked; limit = !$('fastBox').hidden && $('fast').checked ? FULL : USUAL; };
 $('fast').onchange = () => { speed(); try { localStorage.setItem('full-speed', $('fast').checked ? '1' : '0'); } catch {} pump(); };
+$('fast2').onchange = () => { $('fast').checked = $('fast2').checked; $('fast').onchange(); };   // the same switch, on the screen for a new pattern
 speed();
 function stop(w) { w.terminate(); spawned--; }
 /* Nobody wants these results any more. */
 function stopAll() { for (const it of waiting.values()) stop(it.worker); waiting.clear(); while (idle.length) stop(idle.pop()); }
-function goInline() { inline = true; $('fastBox').hidden = true; }
+function goInline() { inline = true; $('fastBox').hidden = $('fastBox2').hidden = true; }
 /* A worker could not load, or ran out of memory: carry on with fewer at once, and try that photo again. */
 function trouble(it) {
   if (!works) goInline();

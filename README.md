@@ -34,7 +34,7 @@ Dust moves now and then, so photos from another time can need another pattern. *
 
 1. Give it a name and choose photos that have the dust. **Ideally 100 or more, and at least 40.** They should be uncropped JPEGs from one camera, taken while the dust was the same, of different scenes, with plain areas (sky, water, snow, fog) in different parts of the frame. f/11 to f/22 shows dust best.
 2. Add a white wall photo if there is one from that time. It is not needed.
-3. Press **Find Pattern**. It takes about 1 to 3 seconds a photo.
+3. Press **Find Pattern**. It takes about 1 to 3 seconds a photo, less on a computer, where several are read at once; **Full Speed** uses nearly every processor core.
 
 The result shows where the specks are, and shades the parts of the frame that no photo showed plainly. Dust there cannot be found, so add photos with plain sky or water in those parts. The pattern is then in the list, on that device only.
 
