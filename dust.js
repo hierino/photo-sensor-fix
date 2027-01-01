@@ -26,6 +26,8 @@ const cfg = {
   maxMismatch: 5,      // if the best patch nearby still differs by this many levels, it's too busy to judge
   voters: 120,         // how many specks (largest first) decide the shadow size and the line-up
   evidence: 6,         // how sure (log-likelihood) that dust shows in the photo at all
+  alone: 9,            // or a single speck must stand out this many times from any shadow that could be read into the scenery beside it
+  loners: 10,          // how many specks (largest first) may prove it that way
 };
 
 /** What Math.hypot(a, b) returns, to the last digit, but several times quicker. */
@@ -903,6 +905,35 @@ function align(Y, place, u, f) {
   scores.forEach((score, i) => { const p = Math.exp(score - top); sum += p * (i - 8); all += p; });
   return 1 + 0.002 * sum / all;
 }
+/**
+ * Dust comes and goes, so a photo may show just one or two specks of the pattern, which fit() cannot tell from scenery.
+ * But a big speck in a plain sky can prove itself: a shadow of just the right shape and darkness, right where the pattern
+ * has it. places: where the specks are in Y, which is the photo at 1/k size. Gives the shadow size and tone like fit(), or null.
+ */
+function alone(img, Y, places, u, k, fnum) {
+  const sizes = fnum ? [SHADOW / fnum] : [6.5, 9, 12.5, 17], sure = [];
+  for (const p of places.slice(0, cfg.loners)) {
+    const s = { x: (p.x + 0.5) * k - 0.5, y: (p.y + 0.5) * k - 0.5, area: p.area };
+    let best = null;
+    for (const size of sizes) {
+      if (size < cfg.wide || predict(s.area, size) < cfg.minContrast) continue;      // small shadows look too much like grain
+      const o = probe(Y, p, u, [probeSize(size)], cfg.drift)[0];
+      if (!o || o.contrast + 2 * o.noise < cfg.minContrast) continue;                // plainly nothing there: saves the slow part
+      const A = vicinity(img.planes[0], s, u * k, size);
+      for (const beside of [false, true]) {
+        const l = lift(img, s, A, u * k, size, 1, [], beside, false);
+        if (l?.nothing && l.chance < 0.0015) break;        // all smooth, and no shadow
+        if (!l || l.nothing) continue;
+        const clear = l.amp / l.chance, tone = l.amp / l.expect;
+        if (clear > cfg.alone && clear > (best?.clear || 0) && tone > 0.3 && tone < 1.9 && Math.abs(Math.log(l.size / size)) < 0.4 &&
+          l.amp >= cfg.minContrast && l.amp * l.level >= cfg.minLevels && l.stray < 0.005) best = { clear, tone, size: l.size };
+      }
+    }
+    if (best) sure.push(best);
+  }
+  if (!sure.length) return null;
+  return { score: Math.max(...sure.map(b => b.clear)), votes: sure.length, size: median(sure.map(b => b.size)), tone: median(sure.map(b => b.tone)), alone: true };
+}
 const visible = (s, u) => cfg.minContrast * Math.max(1, 3.2 * u / s.r);
 
 /** Decide which spots are really visible in this photo. dust: the pattern, [x, y, area] with the largest first. */
@@ -925,7 +956,8 @@ function detect(img, dust) {
     const f = fit(Y, place(1).slice(0, cfg.voters), u, fnum);
     if (!best || f.score > best.f.score) best = { f, place };
   }
-  const { f, place } = best, all = dust.map(([, , area]) => ({ area }));
+  const { place } = best, all = dust.map(([, , area]) => ({ area }));
+  let { f } = best;
   // Blotchy grain can look like dust anywhere. If the map fits nearly as well back to front, it isn't dust.
   let fluke = 0;
   if (f.score >= cfg.evidence && f.score < 150) for (const [mx, my] of [[1, 0], [0, 1], [1, 1]]) {
@@ -934,7 +966,8 @@ function detect(img, dust) {
   }
   /** How dark the places of the specks are, seen with a disc that suits shadows of this size. skip(i): leave that one out (null). */
   const reader = (places, size) => skip => places.map((p, i) => skip(i) ? null : probe(Y, p, u, [probeSize(size)], cfg.drift2)[0]);
-  if (f.score < Math.max(cfg.evidence, 1.3 * fluke) || f.votes < 2) { all.forEach(s => { s.why = 'dust not showing in this photo'; }); return { all, u: full, shadow: null, fnum, read: fnum && reader(place(1), SHADOW / fnum) }; }
+  if (f.score < Math.max(cfg.evidence, 1.3 * fluke) || f.votes < 2) f = alone(img, Y, place(1), u, k, fnum);
+  if (!f) { all.forEach(s => { s.why = 'dust not showing in this photo'; }); return { all, u: full, shadow: null, fnum, read: fnum && reader(place(1), SHADOW / fnum) }; }
   f.stretch = align(Y, place, u, f);
   const places = place(f.stretch);
   // What each speck should look like in this photo, wherever it can be seen.

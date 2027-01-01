@@ -85,6 +85,17 @@ test('dark blotches that are not where the dust is are left alone', () => {
   for (const [cx, cy] of spots) for (let y = Math.max(0, cy - 9 | 0); y < Math.min(H, cy + 9); y++) for (let x = Math.max(0, cx - 9 | 0); x < Math.min(W, cx + 9); x++) if (Math.hypot(x - cx, y - cy) < 6) map[y * W + x] = 0.94;
   const s = make((x, y) => sky(x, y) * map[y * W + x]); assert.strictEqual(Dust.clean(s).bytes, s);
 });
+test('one big speck shows the dust by itself, though the rest of the pattern is gone, but other things there do not', () => {
+  const big = [696.7, 365.3, 36.8], pattern = [big, ...DUST], clouds = (x, y) => sky(x, y) + 9 * Math.sin(x / 130 + y / 210) + 6 * Math.sin(y / 75 - x / 300);
+  const shade = dust(6.6, 1, [big]), moved = dust(6.6, 1, [[big[0] + 40, big[1] + 30, big[2]]]);
+  for (const notes of [[], [exif(66, 10)]]) {
+    const r = Dust.clean(make((x, y) => clouds(x, y) * shade(x, y), notes), pattern), b = lum(r.bytes), none = lum(make(clouds, notes));
+    assert(r.spots.some(s => Math.hypot(s.x - big[0], s.y - big[1]) < 4), 'missed'); assert(r.spots.length < 4, `${r.spots.length} repairs`);
+    const mean = d => { let m = 0; for (let j = -4; j < 5; j++) for (let i = -4; i < 5; i++) m += d[(365 + j) * W + 697 + i] / 81; return m; }; assert(Math.abs(mean(b) - mean(none)) < 0.7, `residue ${mean(b) - mean(none)}`);
+    const wing = (x, y) => Math.abs((x - 697) * .8 + (y - 365) * .6) < 9 ? .97 : 1, puff = (x, y) => 1 - .025 * Math.exp(-(((x - 697) / 40) ** 2 + ((y - 365) / 22) ** 2));   // a faint bar, a soft cloud
+    for (const other of [moved, wing, puff]) { const s = make((x, y) => clouds(x, y) * other(x, y), notes); assert.strictEqual(Dust.clean(s, pattern).bytes, s, 'changed a photo without dust'); }
+  }
+});
 test('clean sky is returned untouched', () => { const s = make(sky); assert.strictEqual(Dust.clean(s).bytes, s); });
 test('dust too faint to see at f/3.5 is left alone', () => { const shade = dust(3.5), s = make((x, y) => sky(x, y) * shade(x, y)); assert.strictEqual(Dust.clean(s).bytes, s); });
 test('dust lost in texture is left alone', () => {
