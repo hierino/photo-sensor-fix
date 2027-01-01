@@ -1189,7 +1189,7 @@ $('ownGone').onclick = () => {
 /* ---- has the dust changed? ----
    Every photo leaves a trace of the dust in it (see changes.js). When all are done the traces are compared with the
    pattern, in the background. If something has changed, a button above the list says so. */
-const ROOM = 400, FEW = 3;                                   // whole traces kept, at most about 50 KB each; and fewer specks gone than this are not worth a word
+const ROOM = 400, FEW = 3, BIG = 8;                          // whole traces kept, at most about 50 KB each; fewer specks gone than FEW are not worth a word, unless one is BIG (its area)
 let news = null, asked = '', remembered = [];                // news: what came out, for the photos and pattern that `asked` names
 function remember(it, trace) {
   it.trace = trace || null;
@@ -1208,7 +1208,7 @@ function review() {
     if (asked !== now || r.error) return;                    // it is only an offer: if it fails, nothing is lost
     const { fresh, gone, shows, misfits } = r.result;
     const misfit = misfits >= Changes.cfg.photos && shows * 5 < misfits;
-    headline(misfit || fresh.length || gone.length >= FEW ? { p, ...r.result, misfit } : null);
+    headline(misfit || fresh.length || gone.length >= FEW || gone.some(g => g.area >= BIG) ? { p, ...r.result, misfit } : null);
   } });
   setTimeout(pump);                                          // after the photo that was last has made room
 }

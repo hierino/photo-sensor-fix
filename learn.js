@@ -152,10 +152,11 @@ function outline(L) {
   const broad = soften(scene, CW, CH, 2); for (let i = 0; i < scene.length; i++) scene[i] -= broad[i];
   return scene;
 }
-/** Where a photo shows something the size of a shadow of radius R: z (contrast over its usual variation nearby), and what goes into it. L, blind: from shrink(). */
-function layer(L, blind, R) {
+/** Where a photo shows something the size of a shadow of radius R: z (contrast over its usual variation nearby), and what goes into it. L, blind: from shrink(). smooth: may correct how rough the cells are, before that variation is worked out. */
+function layer(L, blind, R, smooth) {
   const r = Math.min(8, probeSize(R)), c = contrast(L, r), rough = new Float32Array(CW * CH);
   for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) rough[CELLS[y] * CW + CELLS[x]] += Math.sqrt(Math.abs(c[i])) / (CELL * CELL);
+  smooth?.(c, rough, blind, R, r);
   /* The usual size of c around here (a mean of roots is steadier than a mean square). A big speck must not count as noise itself, hence the limit. */
   const around = soften(usual(rough), CW, CH, 0.8), noise = soften(rough, CW, CH, 1.4).map((v, i) => Math.max(0.06, Math.min(v, 1.6 * around[i]) ** 2 / 0.676));
   const quiet = noise.map((_, i) => {
@@ -551,6 +552,6 @@ function readReport(text) {
   return { name: p.name.trim(), dust: p.dust, photos: p.photos?.length };
 }
 
-const api = { survey, combine, probe, solve, learn, pattern, revise, report, readReport, cfg, CW, CH, parts: { W, H, CELL, NONE, STEPS, shrink, outline, layer } };   // parts: for changes.js
+const api = { survey, combine, probe, solve, learn, pattern, revise, report, readReport, cfg, CW, CH, parts: { W, H, CELL, NONE, STEPS, BUSY: cfg.busy, shrink, outline, layer } };   // parts: for changes.js
 if (node) module.exports = api; else root.Learn = api;
 })(typeof self !== 'undefined' ? self : this);

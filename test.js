@@ -229,6 +229,18 @@ test('dust that has not changed is not said to have, and looking changes no phot
   const photos = outing(DUST, 6), r = review(photos); assert.strictEqual(r.shows, 6); assert.deepStrictEqual([r.fresh, r.gone, r.misfits], [[], [], 0]);
   const [{ bytes }] = photos; assert(Buffer.from(Dust.clean(bytes, DUST, Changes.watch(DUST)).bytes).equals(Buffer.from(Dust.clean(bytes).bytes)));
 });
+test('a big speck in a plain sky does not hide itself, and a burst does not outvote it', () => {
+  const big = [696, 365, 40], specks = [...DUST.filter((_, i) => i !== 0 && i !== 2), big], huge = [0, 2];   // as on a real sensor: one big speck came, two went
+  const dustless = dust(8, 1, specks.slice(0, -1));
+  const view = (N, i, shade = dust(N, 1, specks)) => { const a = rnd() * 7, far = 60 + i * 25; return { bytes: make((x, y) => (sky(x, y) + 40 / (1 + Math.exp((365 + far + 12 * Math.sin(x / 90 + a) - y) / 6))) * shade(x, y), [exif(N * 10, 10)]) }; };
+  const traces = [7.1, 8, 9].map((N, i) => view(N, i)).map(({ bytes }) => { const w = Changes.watch(DUST); Dust.clean(bytes, DUST, w); return w.trace; }), copies = traces.slice(0, 1).concat(traces);
+  for (const t of traces) assert(t.noise[36 * 162 + 69] > 0 && t.noise[36 * 162 + 69] < 60, `the sky counts as ${t.noise[36 * 162 + 69] / 200} % uneven`);
+  const healed = (() => { const { bytes } = view(8, 3, dustless), w = Changes.watch(DUST); Dust.clean(bytes, DUST, w); return w.trace; })();   // one photo without it
+  const one = Changes.compare(DUST, [...copies, healed]), many = Changes.compare(DUST, [...copies, ...Array(30).fill(healed)]);
+  for (const r of [one, many]) { const s = within(r.fresh, big, 2); assert(s, `missed among ${r.looked}`); assert(Math.abs(Math.log(s.area / big[2])) < 0.4, `area ${s.area}`); assert.strictEqual(r.fresh.length, 1, 'invented'); assert.strictEqual(s.photos, 3); }
+  assert(one.gone.every(g => huge.includes(g.i)));
+  assert(Math.abs(one.fresh[0].sure - many.fresh[0].sure) < 1e-9, 'copies of a photo changed the outcome');
+});
 test('what stands still on a tripod is not dust, though clouds move', () => {
   const shade = dust(16), things = others(5).map(([x, y]) => [x, y * .55, 6]), still = dust(16, 1, things);
   const view = i => { const clouds = Array.from({ length: 9 }, () => [rnd() * W, rnd() * 700, 60 + rnd() * 90]); return { bytes: make((x, y) => {

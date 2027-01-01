@@ -69,8 +69,8 @@ If the pattern does not show at all in photos that should show it, it says that 
 
 It speaks up only when there is hardly any doubt, and needs several photos with plain areas for that:
 
-- **New:** at least 3 photos that show different scenery have a dark spot in the same place, each as dark as one and the same speck would be at its f-number. What could match by chance is measured in the batch itself. Photos of the same view, from a tripod or a burst, count as one, as anything that stands still would look like dust.
-- **Gone:** at least 4 photos should have shown the speck clearly, and none does. A speck too faint to be sure about, close to others, or right at the edge of the frame is never called gone. Fewer than three gone, with nothing new, is not mentioned.
+- **New:** at least 3 photos that show different scenery have a dark spot in the same place, each as dark as one and the same speck would be at its f-number. What could match by chance is measured in the batch itself. Photos of the same view, from a tripod or a burst, count as one, for a speck as well as against it, as anything that stands still would look like dust.
+- **Gone:** at least 4 photos should have shown the speck clearly, and none does. A speck too faint to be sure about, close to others, or right at the edge of the frame is never called gone. Fewer than three gone, with nothing new, is mentioned only if one of them is big.
 
 Photos stored upright by another program count only towards specks that are gone. All of this stays on the device, like the photos.
 

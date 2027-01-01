@@ -16,7 +16,7 @@
 'use strict';
 const node = typeof module !== 'undefined' && module.exports;
 const Dust = node ? require('./dust.js') : root.Dust, Learn = node ? require('./learn.js') : root.Learn;
-const { SHADOW, predict, probeSize, support, hypot, clamp } = Dust.parts, { CW, CH } = Learn, { W, H, CELL, NONE, STEPS, shrink, outline, layer } = Learn.parts;
+const { SHADOW, predict, probeSize, support, median, hypot, clamp } = Dust.parts, { CW, CH } = Learn, { W, H, CELL, NONE, STEPS, BUSY, shrink, outline, layer } = Learn.parts;
 
 const cfg = {
   visible: 0.006,      // contrast: fainter spots are hardly ever repaired, so a speck has to show more than this
@@ -36,7 +36,7 @@ const cfg = {
   alike: 0.5,          // from here on, two photos show the same scenery
   plenty: 24,          // as many different views leave no doubt that it is not the scenery
 };
-const AREAS = []; for (let a = 0.24; a < 32; a *= 1.15) AREAS.push(a);
+const AREAS = []; for (let a = 0.24; a < 90; a *= 1.15) AREAS.push(a);
 
 /* ---- one photo ---- */
 
@@ -62,6 +62,32 @@ function verdict(o, light) {
   return -Math.min(3, Math.max(0, support({ contrast: 0.7 * light, noise: o.noise }, 0.7 * light)));
 }
 
+/**
+ * A big speck in a plain sky is the only thing there that varies, so it would pass for busy scenery and hide itself, the more the
+ * clearer it is. So for each lone dark spot, no darker than dust can be, the cells it reaches are given the variation of those around them.
+ */
+function withoutSpecks(c, rough, blind, R, r) {
+  const far = (R + 1.7 * r + 9) / CELL, out = far + 2.5, q = Math.ceil(out), darkest = 150 * predict(AREAS[AREAS.length - 1], R, r), spots = [];
+  for (let y = 3; y < H - 3; y++) for (let x = 3, i = y * W + 3; x < W - 3; x++, i++) {
+    const v = c[i]; if (v < 0.4 || v > darkest || c[i - 1] > v || c[i + 1] >= v || c[i - W] > v || c[i + W] >= v) continue;
+    let top = true; for (let b = -3; b <= 3 && top; b++) for (let a = -3; a <= 3; a++) if (c[i + b * W + a] > v) { top = false; break; }
+    if (top) spots.push([x / CELL - 0.5, y / CELL - 0.5, v]);
+  }
+  for (const [x, y, v] of spots.sort((a, b) => b[2] - a[2])) {
+    const inside = [], round = []; let all = 0;
+    for (let Y = Math.max(0, Math.ceil(y - q)); Y <= Math.min(CH - 1, y + q); Y++) for (let X = Math.max(0, Math.ceil(x - q)); X <= Math.min(CW - 1, x + q); X++) {
+      const d = hypot(X - x, Y - y), o = Y * CW + X;
+      if (d <= far) inside.push([X, Y, o]); else if (d <= out) { all++; if (blind[o] <= 0.2) round.push([X, Y, rough[o]]); }
+    }
+    if (round.length < 20 || round.length < 0.75 * all) continue;
+    const noise = v => Math.max(0.06, v * v / 0.676), half = noise(median(round.map(o => o[2])));
+    if (half > BUSY || v < 4 * half) continue;                 // most of what is around must be plain
+    /* A cell takes after what is nearest to it, so that the side where a cloud begins stays the busier one. */
+    const fill = (X, Y) => { let s = 0, k = 0; for (const [a, b, v] of round) { const w = 1 / ((a - X) ** 2 + (b - Y) ** 2 + 0.01) ** 1.5; s += w * v; k += w; } return s / k; };
+    if (v > 3 * noise(fill(x, y))) for (const [X, Y, o] of inside) rough[o] = Math.min(rough[o], fill(X, Y));
+  }
+}
+
 /** Something for Dust.clean() to call. Afterwards `trace` is what the photo says, or null. Whatever goes wrong here, the photo is cleaned all the same. */
 function watch(dust) {
   const w = look(dust), safely = step => (...args) => { try { w[step](...args); } catch { w.trace = null; } };
@@ -82,7 +108,7 @@ function look(dust) {
     },
     after(img, found, shadow) {
       if (!this.trace?.shows || img.width < img.height) return;    // stored upright: too rare to be worth it
-      const { size, tone } = shadow, { stretch } = found.shadow, { L, blind } = shrink(img.planes[0]), { z, noise, quiet, r, c } = layer(L, blind, size);
+      const { size, tone } = shadow, { stretch } = found.shadow, { L, blind } = shrink(img.planes[0]), { z, noise, quiet, r, c } = layer(L, blind, size, withoutSpecks);
       if (!quiet.includes(1)) return;
       const back = (v, n) => (v - (n - 1) / 2) / stretch + (n - 1) / 2, top = (a, b, c) => { const d = 2 * b - a - c; return d > 0 ? clamp((c - a) / (2 * d), -0.5, 0.5) : 0; };
       const spots = [], least = cfg.least * STEPS, m = cfg.margin;
@@ -142,8 +168,7 @@ function alike(a, b, x, y) {
 }
 /**
  * Of the photos on one side (1: for a speck, -1: against it) that show the same scenery, only the one that says most about it.
- * list: [{ t: photo, v: evidence }]. The other side is not thinned out, which is the careful way to be wrong. Once plenty of
- * different views agree, the rest need not be asked.
+ * list: [{ t: photo, v: evidence }]. Once plenty of different views agree, the rest need not be asked.
  */
 function witnesses(list, x, y, side) {
   const kept = [];
@@ -237,8 +262,10 @@ function compare(dust, traces) {
   result.chance = chance;
   const found = [];
   for (const p of field.places()) {
-    const s = field.judge(p); if (s.sure < limit) continue;
-    const list = witnesses(s.asked.map((a, i) => ({ ...a, v: s.said[i] })), s.x, s.y, 1), sure = recurs(list.map(o => o.v)), count = list.filter(o => o.v > cfg.seen && o.c > cfg.visible).length;
+    const s = field.judge(p); if (s.sure < cfg.seen) continue;
+    /* A burst has one voice, for a speck or against it. (About one that is gone, all that speaks for it is heard, which is the careful way.) */
+    const both = witnesses(s.asked.map((a, i) => ({ ...a, v: s.said[i] })), s.x, s.y, 1);
+    const list = witnesses(both, s.x, s.y, -1), sure = recurs(list.map(o => o.v)), count = list.filter(o => o.v > cfg.seen && o.c > cfg.visible).length;
     if (sure >= limit && count >= cfg.photos) found.push({ x: s.x, y: s.y, area: s.area, sure, photos: count, against: list.filter(o => o.v < -cfg.seen).length });
   }
   for (const s of found.sort((a, b) => b.sure - a.sure)) if (result.fresh.every(o => hypot(o.x - s.x, o.y - s.y) >= cfg.apart)) result.fresh.push(s);
