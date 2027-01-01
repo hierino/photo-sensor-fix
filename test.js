@@ -209,6 +209,51 @@ test('a pattern file is checked, then added to the list or put in place of the o
   const file = o => JSON.stringify({ ...p, ...o }); assert.strictEqual(readReport(file()).name, p.name);
   for (const bad of ['', 'hello', file().slice(0, -9), file({ name: ' ' }), file({ dust: [] }), file({ frame: [1, 2] }), file({ dust: [...p.dust, [1, 2]] }), file({ dust: [...p.dust, [-50, 2, 1]] }), file({ dust: [...p.dust, [1, 2, '3']] })]) assert.throws(() => readReport(bad), bad);
 });
+
+/* ---- has the dust changed? ---- */
+const Changes = require('./changes.js');
+/** What each photo leaves behind after cleaning, compared with the pattern. */
+const review = (photos, dust = DUST) => Changes.compare(dust, photos.map(({ bytes }) => { const w = Changes.watch(dust); Dust.clean(bytes, dust, w); return w.trace; }));
+const within = (l, [x, y], px = 3) => l.find(s => Math.hypot(s.x - x, s.y - y) < px);
+/** Clear specks of the pattern, well inside the frame. */
+const plainOnes = DUST.map((d, i) => [d, i]).filter(([[x, y, a]]) => a > 2.4 && x > 60 && y > 60 && x < W - 60 && y < 600);
+test('dust that came and dust that went are both noticed, and nothing else is', () => {
+  const came = others(6).map(([x, y], i) => [x, 60 + y * .5, 3 + i]), went = plainOnes.filter((_, i) => i % 4 === 1), stays = DUST.filter(d => !went.some(w => w[0] === d));
+  const fresh = came.filter((c, i) => [...DUST, ...came.slice(0, i)].every(d => Math.hypot(d[0] - c[0], d[1] - c[1]) > 16)), r = review(outing([...stays, ...fresh].sort((a, b) => b[2] - a[2]), 9));
+  assert.strictEqual(r.shows, 9); assert(fresh.length >= 4);
+  for (const c of fresh) { const s = within(r.fresh, c, 1.5); assert(s, `missed ${c}`); assert(Math.abs(Math.log(s.area / c[2])) < 0.35, `area ${s.area} for ${c[2]}`); assert(s.photos >= 3); }
+  assert.strictEqual(r.fresh.length, fresh.length, 'invented');
+  const ids = went.map(w => w[1]); assert(r.gone.every(g => ids.includes(g.i)), `wrongly gone: ${r.gone.filter(g => !ids.includes(g.i)).map(g => DUST[g.i])}`); assert(r.gone.length >= 3, `only ${r.gone.length} of ${ids.length} gone`);
+});
+test('dust that has not changed is not said to have, and looking changes no photo', () => {
+  const photos = outing(DUST, 6), r = review(photos); assert.strictEqual(r.shows, 6); assert.deepStrictEqual([r.fresh, r.gone, r.misfits], [[], [], 0]);
+  const [{ bytes }] = photos; assert(Buffer.from(Dust.clean(bytes, DUST, Changes.watch(DUST)).bytes).equals(Buffer.from(Dust.clean(bytes).bytes)));
+});
+test('what stands still on a tripod is not dust, though clouds move', () => {
+  const shade = dust(16), things = others(5).map(([x, y]) => [x, y * .55, 6]), still = dust(16, 1, things);
+  const view = i => { const clouds = Array.from({ length: 9 }, () => [rnd() * W, rnd() * 700, 60 + rnd() * 90]); return { bytes: make((x, y) => {
+    let v = sky(x, y); for (const [a, b, r] of clouds) v += 30 * Math.exp(-((x - a) ** 2 / 4 + (y - b) ** 2) / (r * r));
+    return (y > 760 + 60 * Math.sin(x / 170) + 15 * Math.sin(x / 23) ? 60 + 20 * Math.sin(x / 19) * Math.cos(y / 15) + (rnd() - .5) * 30 : v * still(x, y)) * shade(x, y); }, [exif(16, 1)]) }; };
+  const r = review(Array.from({ length: 5 }, (_, i) => view(i))); assert.strictEqual(r.shows, 5); assert.deepStrictEqual([r.fresh, r.gone], [[], []]);
+});
+test('a pattern that does not fit is told from dust that has changed', () => {
+  const r = review(outing(DUST, 4), others(100).sort((a, b) => b[2] - a[2])); assert.deepStrictEqual([r.shows, r.misfits, r.fresh, r.gone], [0, 4, [], []]);
+  const clean = review(outing(DUST, 4).map(() => ({ bytes: make(sky, [exif(4, 1)]) }))); assert.deepStrictEqual([clean.shows, clean.misfits], [0, 0]);   // at f/4 dust need not show
+});
+test('a few photos, or ones that say nothing, lead to no conclusion', () => {
+  for (const photos of [[], outing(others(20), 2), [{ bytes: make(sky, [], [], [1, 2, 2]) }]]) { const r = review(photos); assert.deepStrictEqual([r.fresh, r.gone], [[], []]); }
+  assert.deepStrictEqual(Changes.compare(DUST, [null, undefined, null]).fresh, []);
+});
+test('a pattern brought up to date keeps its history, and its file is read back', () => {
+  const { revise, report, readReport, pattern } = require('./learn.js'), { insert } = require('./add-pattern.js'), found = { looked: 9, shows: 7, fresh: [{ x: 5.04, y: 1079.9, area: 30.126, sure: 20, photos: 5, against: 1 }], gone: [{ i: 1, sure: 12, photos: 4 }] };
+  const p = { name: 'New Zealand', dust: DUST }, copy = JSON.stringify(p), one = revise(p, 'Otago "27"', found, '1 May 2027');
+  assert.strictEqual(JSON.stringify(p), copy); assert.deepStrictEqual(one.dust[0], [5, 1079, 30.13]); assert.strictEqual(one.dust.length, DUST.length); assert(!one.dust.includes(DUST[1])); assert(one.dust.every((d, i) => !i || d[2] <= one.dust[i - 1][2]));
+  const back = readReport(report(one)); assert.deepStrictEqual([back.name, back.dust], [one.name, one.dust]); assert.match(report(one), /starting from the pattern "New Zealand"/);
+  const two = revise(one, one.name, { ...found, fresh: [] }, '2 May 2027'); assert.strictEqual(two.about.changes.length, 2); assert.strictEqual(one.about.changes.length, 1); assert.deepStrictEqual(readReport(report(two)).dust, two.dust);
+  const learned = pattern('A', { dust: DUST, cover: .5, firm: 9, given: 50, same: 0, skipped: [['small', 2]], failed: 0, photos: [{ fnum: 11, shadow: 7, stretch: 1, tone: 1 }], specks: [], all: [] }, 'x'), later = report(revise(learned, 'A', found));
+  assert.deepStrictEqual(readReport(later).photos, 1); assert.match(later, /2 small/); assert(!/brought up to date/.test(report(learned)));
+  const text = require('fs').readFileSync(require('path').join(__dirname, 'patterns.js'), 'utf8'); assert(insert(text, { ...back, name: 'New Zealand' }, true).includes('[5, 1079, 30.13]'));
+});
 test('every pattern in the app is sound', () => {
   const list = require('./patterns.js'); assert.strictEqual(list[0].name, 'New Zealand'); assert.strictEqual(new Set(list.map(p => p.name.toLowerCase())).size, list.length);
   for (const p of list) { require('./learn.js').readReport(JSON.stringify(p)); assert(p.dust.every((d, i) => !i || d[2] <= p.dust[i - 1][2])); }

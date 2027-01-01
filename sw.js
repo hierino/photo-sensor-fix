@@ -1,5 +1,5 @@
 /* Makes the page work offline: newest version when online, last seen version when not, or when the signal is too weak to answer soon. */
-const CACHE = 'dust', PATIENCE = 3000, FILES = ['./', 'index.html', 'jpeg.js', 'patterns.js', 'dust.js', 'learn.js', 'worker.js', 'zip.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+const CACHE = 'dust', PATIENCE = 3000, FILES = ['./', 'index.html', 'jpeg.js', 'patterns.js', 'dust.js', 'learn.js', 'changes.js', 'worker.js', 'zip.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(clients.claim()));
 addEventListener('fetch', e => {

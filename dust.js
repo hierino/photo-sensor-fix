@@ -932,7 +932,9 @@ function detect(img, dust) {
     const wrong = dust.slice(0, cfg.voters).map(([x, y, a]) => [mx ? REF - 1 - x : x, my ? REF / ASPECT - 1 - y : y, a]);
     fluke = Math.max(fluke, fit(Y, place(1, wrong), u, fnum).score);
   }
-  if (f.score < Math.max(cfg.evidence, 1.3 * fluke) || f.votes < 2) { all.forEach(s => { s.why = 'dust not showing in this photo'; }); return { all, u: full, shadow: null, fnum }; }
+  /** How dark the places of the specks are, seen with a disc that suits shadows of this size. skip(i): leave that one out (null). */
+  const reader = (places, size) => skip => places.map((p, i) => skip(i) ? null : probe(Y, p, u, [probeSize(size)], cfg.drift2)[0]);
+  if (f.score < Math.max(cfg.evidence, 1.3 * fluke) || f.votes < 2) { all.forEach(s => { s.why = 'dust not showing in this photo'; }); return { all, u: full, shadow: null, fnum, read: fnum && reader(place(1), SHADOW / fnum) }; }
   f.stretch = align(Y, place, u, f);
   const places = place(f.stretch);
   // What each speck should look like in this photo, wherever it can be seen.
@@ -962,12 +964,16 @@ function detect(img, dust) {
     });
     return spots;
   };
-  return { all, u: full, fnum, shadow: f, find };
+  return { all, u: full, fnum, shadow: f, find, read: reader(places, f.size) };
 }
 
-/** bytes in -> { bytes, spots, skipped? }. With nothing to repair, returns the input itself. */
-function clean(bytes, dust = PATTERNS[0].dust) {
+/**
+ * bytes in -> { bytes, spots, skipped? }. With nothing to repair, returns the input itself.
+ * watch: { before(img, found), after(img, found, shadow) }, for changes.js, which looks at the photo and changes nothing.
+ */
+function clean(bytes, dust = PATTERNS[0].dust, watch = null) {
   const img = J.decode(bytes), found = detect(img, dust), fixed = [], { shadow, all, u } = found;
+  watch?.before(img, found);
   const done = (s, how) => { s.fixed = how; delete s.why; fixed.push(s); return true; };
   // Between, say, a cloud bank and the horizon the light can't be modelled, but a patch from the
   // same height may match it closely. Only for something of just the right size and darkness.
@@ -1040,6 +1046,7 @@ function clean(bytes, dust = PATTERNS[0].dust) {
     // Last, small specks that broken cloud nearly hides: the shape test can still tell them from it.
     if (!wide) all.filter(s => s.why === 'hidden by texture' && s.expect > 0.008 && s.contrast > 0.008).forEach(gently);
   }
+  watch?.after(img, found, known || shadow);
   return {
     bytes: fixed.length ? J.encode(img) : bytes,
     width: img.width, height: img.height, skipped: found.skipped, shadow: found.shadow, fnum: found.fnum, all: found.all,

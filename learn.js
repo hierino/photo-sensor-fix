@@ -145,6 +145,30 @@ const between = (a, x, y) => {
   return (a[o] * (1 - u) + a[o + 1] * u) * (1 - v) + (a[o + CW] * (1 - u) + a[o + CW + 1] * u) * v;
 };
 
+/** What the scenery looks like in rough outline, cell by cell, to recognise the same view taken twice. */
+function outline(L) {
+  const scene = new Float32Array(CW * CH);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) scene[CELLS[y] * CW + CELLS[x]] += L[y * W + x] / (CELL * CELL);
+  const broad = soften(scene, CW, CH, 2); for (let i = 0; i < scene.length; i++) scene[i] -= broad[i];
+  return scene;
+}
+/** Where a photo shows something the size of a shadow of radius R: z (contrast over its usual variation nearby), and what goes into it. L, blind: from shrink(). */
+function layer(L, blind, R) {
+  const r = Math.min(8, probeSize(R)), c = contrast(L, r), rough = new Float32Array(CW * CH);
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) rough[CELLS[y] * CW + CELLS[x]] += Math.sqrt(Math.abs(c[i])) / (CELL * CELL);
+  /* The usual size of c around here (a mean of roots is steadier than a mean square). A big speck must not count as noise itself, hence the limit. */
+  const around = soften(usual(rough), CW, CH, 0.8), noise = soften(rough, CW, CH, 1.4).map((v, i) => Math.max(0.06, Math.min(v, 1.6 * around[i]) ** 2 / 0.676));
+  const quiet = noise.map((_, i) => {
+    const x = i % CW, y = i / CW | 0; if (blind[i] > 0.2) return 0;
+    for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (noise[clamp(y + b, 0, CH - 1) * CW + clamp(x + a, 0, CW - 1)] > cfg.busy) return 0;
+    return 1;
+  });
+  const z = new Int8Array(W * H);
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++)
+    z[i] = quiet[CELLS[y] * CW + CELLS[x]] ? Math.round(clamp(c[i] / between(noise, x, y), -10.5, 10.5) * STEPS) : NONE;
+  return { z, noise, quiet, r, R, c };
+}
+
 /** Reads one photo. Gives { skipped } or its layers: z (contrast over its usual variation), noise, and what was looked for. */
 function survey(bytes) {
   const img = J.decode(bytes), Y = img.planes[0], ratio = img.width / img.height;
@@ -153,27 +177,9 @@ function survey(bytes) {
   if (img.width < 1000) return { skipped: 'too small' };
   if (Y.sx * Y.sy !== 1) return { skipped: 'stored in an unusual way' };
   const fnum = aperture(img), { L, blind } = shrink(Y);
-  /* What the scenery looks like in rough outline, to recognise the same view taken twice. */
-  const scene = new Float32Array(CW * CH);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) scene[CELLS[y] * CW + CELLS[x]] += L[y * W + x] / (CELL * CELL);
-  const broad = soften(scene, CW, CH, 2); for (let i = 0; i < scene.length; i++) scene[i] -= broad[i];
   const layers = [];
-  for (const R of fnum ? [SHADOW / fnum] : [2.6, 5, 9]) {  // without an f-number, try a small, a middling and a wide shadow
-    const r = Math.min(8, probeSize(R)), c = contrast(L, r), rough = new Float32Array(CW * CH);
-    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) rough[CELLS[y] * CW + CELLS[x]] += Math.sqrt(Math.abs(c[i])) / (CELL * CELL);
-    /* The usual size of c around here (a mean of roots is steadier than a mean square). A big speck must not count as noise itself, hence the limit. */
-    const around = soften(usual(rough), CW, CH, 0.8), noise = soften(rough, CW, CH, 1.4).map((v, i) => Math.max(0.06, Math.min(v, 1.6 * around[i]) ** 2 / 0.676));
-    const quiet = noise.map((_, i) => {
-      const x = i % CW, y = i / CW | 0; if (blind[i] > 0.2) return 0;
-      for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (noise[clamp(y + b, 0, CH - 1) * CW + clamp(x + a, 0, CW - 1)] > cfg.busy) return 0;
-      return 1;
-    });
-    const z = new Int8Array(W * H);
-    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++)
-      z[i] = quiet[CELLS[y] * CW + CELLS[x]] ? Math.round(clamp(c[i] / between(noise, x, y), -10.5, 10.5) * STEPS) : NONE;
-    layers.push({ z, noise, quiet, r, R });
-  }
-  return { fnum, scene, layers };
+  for (const R of fnum ? [SHADOW / fnum] : [2.6, 5, 9]) { const { c, ...l } = layer(L, blind, R); layers.push(l); }  // without an f-number, try a small, a middling and a wide shadow
+  return { fnum, scene: outline(L), layers };
 }
 
 /* ---- 2. combine ---- */
@@ -469,28 +475,51 @@ function pattern(name, r, made = '') {
     specks: r.specks.map(line), doubtful: r.all.filter(s => !r.specks.includes(s)).map(line),
   } };
 }
+/**
+ * A pattern brought up to date with what compare() in changes.js found, under this name. `about` keeps what was known of it
+ * and adds a line of history, so that the diagnostic file tells how it came about. p itself stays as it is.
+ */
+function revise(p, name, { fresh, gone, shows, looked }, made = '') {
+  const v = (x, d = 1) => +x.toFixed(d), out = new Set(gone.map(g => g.i)), added = fresh.map(s => [v(clamp(s.x, 0, W - 1)), v(clamp(s.y, 0, H - 1)), v(s.area, 2)]);
+  return { name, dust: [...p.dust.filter((_, i) => !out.has(i)), ...added].sort((a, b) => b[2] - a[2]), about: { ...p.about, changes: [...p.about?.changes || [], {
+    made, from: p.name, looked, shows, added: fresh.map((s, i) => [...added[i], v(s.sure), s.photos, s.against]), removed: gone.map(s => [...p.dust[s.i], v(s.sure), s.photos]),
+  }] } };
+}
 /** The file for whoever adds the pattern to the app: what to do in words, then the pattern as JSON. */
 function report({ name, dust, about: a }) {
-  const rows = (l, n) => l.map((s, i) => (i % n ? ' ' : '\n    ') + JSON.stringify(s)).join(',').trimStart(), left = a.skipped.map(([why, n]) => `${n} ${why}`).join(', ');
+  const rows = (l, n) => l.map((s, i) => (i % n ? ' ' : '\n    ') + JSON.stringify(s)).join(',').trimStart(), block = (key, l, n) => `,
+  "${key}": [
+    ${rows(l, n)}
+  ]`;
+  const changes = a.changes || [], last = changes.at(-1), made = last?.made || a.made, left = a.photos && a.skipped.map(([why, n]) => `${n} ${why}`).join(', ');
+  const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
   return `SENSOR DUST PATTERN: ${name}
-Diagnostic file from the Sensor Dust Remover app${a.made && ', ' + a.made}
+Diagnostic file from the Sensor Dust Remover app${made && ', ' + made}
 
 What this is
-  The places of ${dust.length} dust specks on a camera's sensor, worked out from ${a.photos.length} photos.
+  The places of ${dust.length} dust specks on a camera's sensor, ${a.photos ? `worked out from ${a.photos.length} photos` : `starting from the pattern "${changes[0].from}"`}${last ? ' and brought up to date since' : ''}.
 
 To do (for an AI agent, or anyone who looks after the app)
   Add this pattern to the app, so that "${name}" can be chosen on its opening page:
   1. In the app's repository, run:  node add-pattern.js "path/to/this file"
      It checks the pattern and writes it into patterns.js. Nothing else needs changing.
-     (Without that script: add { name, dust } below to the PATTERNS list in patterns.js by hand.)
+     (Without that script: add { name, dust } below to the PATTERNS list in patterns.js by hand.)${last ? `
+     If it should take the place of a pattern that is there already, add:  --name "That Pattern" --replace
+     Ask first: photos from before the dust changed still need the old one.` : ''}
   2. Run:  node test.js
   3. Commit, and publish the way the repository's CLAUDE.md says.
   Leave the other patterns, and "dust" below, as they are.
-
+${last ? `
+What has changed
+${changes.map(c => `  ${c.made ? c.made + ': ' : ''}"${c.from}" with ${count(c.added.length, 'speck')} added and ${c.removed.length} removed, going by ${count(c.shows, 'photo')} that showed its dust, of ${c.looked}.`).join('\n')}
+` : ''}
 How to read it
   dust      [x, y, area], largest first. x and y are px from the top left of a 1620 x 1080 landscape frame,
-            whatever the photo's own size. area is what the speck covers on the sensor, in square px.
-  specks    the same specks with the evidence: [x, y, area, clear, sure, photos for, photos against].
+            whatever the photo's own size. area is what the speck covers on the sensor, in square px.${last ? `
+  changes   each time it was brought up to date. added: [x, y, area, sure, photos for, photos against],
+            removed: [x, y, area, sure, photos that should have shown it and did not]. sure: log-likelihood.
+            All of these are in "dust" already, or out of it.` : ''}${a.photos ? `
+  specks    ${last ? 'the specks it was first made of,' : 'the same specks'} with the evidence: [x, y, area, clear, sure, photos for, photos against].
             clear: how far it stands out from chance, 5 or more is beyond doubt (${a.firm} here).
             sure: log-likelihood that it is dust, all photos together.
   doubtful  places that were looked at and left out, in the same form. They are not in "dust".
@@ -498,7 +527,7 @@ How to read it
 
 How complete it is
   ${Math.round(a.cover * 100)}% of the frame was seen plainly enough to show a middling speck. Specks elsewhere may be missing.
-  Photos given: ${a.given}. Used: ${a.photos.length}. Repeats of the same view: ${a.repeats}.${left && ` Left out: ${left}.`}${a.unreadable ? ` Unreadable: ${a.unreadable}.` : ''}
+  Photos given: ${a.given}. Used: ${a.photos.length}. Repeats of the same view: ${a.repeats}.${left && ` Left out: ${left}.`}${a.unreadable ? ` Unreadable: ${a.unreadable}.` : ''}` : ''}
 
 ----- pattern -----
 {
@@ -508,16 +537,7 @@ How complete it is
   "frame": [${W}, ${H}],
   "dust": [
     ${rows(dust, 6)}
-  ],
-  "specks": [
-    ${rows(a.specks, 4)}
-  ],
-  "doubtful": [
-    ${rows(a.doubtful, 4)}
-  ],
-  "photos": [
-    ${rows(a.photos, 5)}
-  ]
+  ]${last ? block('changes', changes, 1) : ''}${a.photos ? block('specks', a.specks, 4) + block('doubtful', a.doubtful, 4) + block('photos', a.photos, 5) : ''}
 }
 `;
 }
@@ -531,6 +551,6 @@ function readReport(text) {
   return { name: p.name.trim(), dust: p.dust, photos: p.photos?.length };
 }
 
-const api = { survey, combine, probe, solve, learn, pattern, report, readReport, cfg, CW, CH };
+const api = { survey, combine, probe, solve, learn, pattern, revise, report, readReport, cfg, CW, CH, parts: { W, H, CELL, NONE, STEPS, shrink, outline, layer } };   // parts: for changes.js
 if (node) module.exports = api; else root.Learn = api;
 })(typeof self !== 'undefined' ? self : this);

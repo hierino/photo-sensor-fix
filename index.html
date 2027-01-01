@@ -108,8 +108,10 @@ button:disabled{cursor:default}
 label.card.item{padding:12px 16px}
 .wide{width:100%;min-height:50px}
 #teach progress{width:100%;margin:14px 0 6px}
-#plan{display:block;width:100%;margin:14px 0 4px;border-radius:12px;background:linear-gradient(var(--sky),var(--sky-2));fill:var(--speck)}
+#plan,#then{display:block;width:100%;margin:14px 0 4px;border-radius:12px;background:linear-gradient(var(--sky),var(--sky-2));fill:var(--speck)}
 #plan .dim{fill:light-dark(rgba(60,60,67,.42),rgba(0,0,0,.6))}
+/* What has changed: new specks with a yellow circle, as repairs have, the ones gone as empty places, and the rest in the background. */
+#then{max-width:max(210px,72dvh);margin-inline:auto}#then .old{opacity:.35}#then .ring,#then .gone{fill:none;stroke:#ffd60a;stroke-width:2.5px;vector-effect:non-scaling-stroke}#then .back{fill:none;stroke:rgba(0,0,0,.45);stroke-width:4.5px;vector-effect:non-scaling-stroke}#then .gone{stroke:light-dark(#04142b,#fff);stroke-width:1.75px;stroke-dasharray:3.5 2.5}
 .key{display:inline-block;width:.8em;height:.8em;margin-right:.35em;border-radius:3px;background:light-dark(#6f8fae,#0b1a2e);vertical-align:-.05em}
 
 /* Working: photo, its controls, and the list. Narrow screens stack them. */
@@ -121,6 +123,8 @@ aside{display:contents}
 #head>div>div{flex:1}
 #title{font-size:1.375rem;line-height:1.75rem;font-weight:700;letter-spacing:-.015em}
 #title:focus-visible{outline:0}
+#news{display:flex;align-items:center;gap:8px;width:calc(100% - 8px);min-height:44px;margin:6px 0 4px;padding:6px 10px 6px 12px;border-radius:14px;background:var(--fill);font-size:.9375rem;line-height:1.1875rem;font-weight:600;text-align:left}
+#news span{flex:1}#news .i{width:18px;height:18px;color:var(--accent-text)}#news .i:last-child{color:var(--label-2)}
 #sum,#note{font-size:.8125rem;line-height:1.125rem;color:var(--label-2);font-variant-numeric:tabular-nums}
 progress{appearance:none;display:block;width:calc(100% - 8px);height:4px;margin:6px 0 2px;border:0;border-radius:2px;overflow:hidden;background:var(--fill)}
 progress::-webkit-progress-bar{background:var(--fill)}progress::-webkit-progress-value{background:var(--accent);border-radius:2px;transition:width .3s}progress::-moz-progress-bar{background:var(--accent)}
@@ -192,6 +196,13 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 dialog h2{font-size:1.0625rem;line-height:1.375rem}
 dialog p{margin:6px 0 20px;font-size:.9375rem;line-height:1.25rem;color:var(--label-2)}
 dialog form{display:grid;grid-template-columns:1fr 1fr;gap:10px}dialog .btn{padding-inline:8px;min-height:44px}
+#change{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px - var(--top) - var(--bottom));padding:18px;overflow:auto;overscroll-behavior:contain}
+#change header{display:flex;align-items:flex-start;gap:8px}#change h2{flex:1;padding-top:3px;font-size:1.25rem;line-height:1.5rem;letter-spacing:-.01em}#change h2:focus-visible{outline:0}
+#change header .btn{margin:-6px -8px 0 0}
+#change p{margin:4px 0 0}#change .item{padding-inline:0}#change .item small{font-weight:400}
+#change .picks{display:grid;grid-template-columns:1fr;justify-content:stretch;gap:8px;margin-top:14px}#change .picks .btn{min-height:46px}
+#change select,#change input[type=text]{display:block;width:100%;min-height:44px;margin-top:6px;padding:8px 14px;border:0;border-radius:12px;background:var(--fill);color:var(--label);font:inherit}
+#change .ask{display:block;margin-top:12px;font-size:.9375rem;font-weight:600}#change .no{color:var(--red-text)}
 #msg{position:fixed;z-index:5;top:calc(12px + var(--top));left:0;right:0;margin:auto;width:fit-content;max-width:min(520px,calc(100vw - 24px - 2*max(var(--left),var(--right))));display:flex;align-items:center;gap:10px;padding:6px 6px 6px 16px;border-radius:24px;background:var(--solid);color:var(--label);font-size:.9375rem;line-height:1.25rem;box-shadow:0 0 0 .5px var(--separator),0 8px 30px rgba(0,0,0,.25)}
 #msg>.i{color:var(--accent-text)}#msg.warn>.i{color:var(--red-text)}
 #undo{padding-inline:12px;background:none;color:var(--accent-text)}
@@ -320,6 +331,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
         <button class="btn tool" id="set" popovertarget="opts"><svg class="i" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg><span>Options</span></button>
       </div>
       <p id="note" hidden></p>
+      <div role="status"><button id="news" hidden><svg class="i" aria-hidden="true"><use href="#i-circle-dashed"/></svg><span></span><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></button></div>
       <progress id="prog" max="1" value="0" aria-label="Photos checked"></progress>
     </div>
     <ul id="list"></ul>
@@ -366,6 +378,25 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
   <p id="sureText">The original files are not touched. Cleaned copies that have not been saved will be lost.</p>
   <form method="dialog"><button class="btn" value="no">Cancel</button><button class="btn danger" value="yes">Remove</button></form>
 </dialog>
+<dialog id="change" aria-labelledby="changeHead">
+  <header><h2 id="changeHead" tabindex="-1"></h2><button class="btn icon" id="changeShut" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></header>
+  <p id="changeText"></p>
+  <div id="offer">
+    <svg id="then" viewBox="0 0 1620 1080" role="img" aria-label="Where the specks are in the frame"></svg>
+    <label class="item" id="newBox"><span><b></b><small></small></span><input type="checkbox" role="switch" id="newOn"></label>
+    <label class="item" id="goneBox"><span><b></b><small></small></span><input type="checkbox" role="switch" id="goneOn"></label>
+    <label class="ask" id="asBox">Name of the new pattern<input type="text" id="asName" maxlength="40" autocomplete="off"></label>
+    <p class="no" id="asWhy" role="alert"></p>
+    <div class="picks"><button class="btn main" id="update"></button><button class="btn" id="asNew">Save as New Pattern…</button></div>
+  </div>
+  <div id="redo">
+    <div class="picks"><button class="btn main" id="again"></button><button class="btn" id="changeFile"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Save Diagnostic File</button></div>
+  </div>
+  <div id="misfit">
+    <label class="ask" id="otherBox">Try another pattern<select id="other"></select></label>
+    <div class="picks"><button class="btn main" id="tryOther">Clean Again With This Pattern</button><button class="btn" id="findNew">Find a New Pattern in These Photos</button></div>
+  </div>
+</dialog>
 <div id="msg" role="alert" hidden><svg class="i" aria-hidden="true"><use href="#i-triangle-alert"/></svg><span id="text"></span><button class="btn" id="undo" hidden>Undo</button><button class="btn icon" id="hush" aria-label="Dismiss message"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
 <div id="drop" aria-hidden="true"><span>Drop to add</span></div>
 
@@ -377,6 +408,7 @@ aside{grid-area:side;display:flex;flex-direction:column;margin:calc(8px + var(--
 <script src="patterns.js"></script>
 <script src="dust.js"></script>
 <script src="learn.js"></script>
+<script src="changes.js"></script>
 <script src="zip.js"></script>
 <script>
 {
@@ -420,7 +452,7 @@ else { $('files').accept += ',.zip,application/zip'; $('more').setAttribute('pop
 // photos are already in the library, so by default they are not saved again.
 const toPhotos = phone && !self.claude && !!navigator.canShare?.({ files: [new File(['x'], 'x.jpg', { type: 'image/jpeg' })] });
 if (phone) $('lead').textContent = 'Choose the photos to clean';
-if (toPhotos) $('one').firstChild.innerHTML = $('gotFile').firstChild.innerHTML = '<use href="#i-share"/>';
+if (toPhotos) $('one').firstChild.innerHTML = $('gotFile').firstChild.innerHTML = $('changeFile').firstChild.innerHTML = '<use href="#i-share"/>';
 if (toPhotos) $('only').checked = true;
 /* Elsewhere, several photos are always saved as a zip. */
 const zipShares = toPhotos && navigator.canShare({ files: [new File(['x'], 'x.zip', { type: 'application/zip' })] });
@@ -458,7 +490,8 @@ settle(); addEventListener('pageshow', turned); addEventListener('orientationcha
 addEventListener('resize', () => { shut('adds'); shut('opts'); turned(); });
 
 /* ---- workers, with a same-thread fallback for pages opened straight from disk ----
-   A job is a photo to clean, or, with a `step`, part of working out a new pattern (see learn.js). */
+   A job is a photo to clean, or, with a `step`, part of working out a new pattern (see learn.js) or of
+   finding out whether the dust has changed (see changes.js). */
 const waiting = new Map(), idle = [];
 let queue = [], spawned = 0, inline = false, inlineBusy = false, works = false;
 /* How many photos to work on at once. Each needs its own core and, at 24 megapixels, about 350 MB. */
@@ -505,20 +538,20 @@ function pump() {
   while (queue.length && !inline && waiting.size < limit) {
     const w = idle.pop() || spawn();
     if (!w) break;
-    const it = w.job = queue.shift(); it.worker = w; it.limit = limit; waiting.set(it.id, it);
+    const it = w.job = queue.shift(); it.by = pattern; it.worker = w; it.limit = limit; waiting.set(it.id, it);
     if (it.step) { it.lost = it.give.length > 0; w.postMessage({ id: it.id, file: it.file, entry: it.entry, step: it.step, args: it.args }, it.give); }   // big things are handed over, not copied, so such a job has one chance
     else { w.postMessage({ id: it.id, file: it.file, entry: it.entry, dust: pattern.dust }); working(it); }
   }
   if (!queue.length) while (idle.length) stop(idle.pop());
   if (inline && queue.length && !inlineBusy) {
     inlineBusy = true;
-    const it = queue.shift(); if (!it.step) working(it);
+    const it = queue.shift(); it.by = pattern; if (!it.step) working(it);
     setTimeout(async () => {
       let r;
       try {
         const src = (it.file || it.entry) && new Uint8Array(await (await source(it)).arrayBuffer());
-        if (it.step) r = { result: Learn[it.step](...src ? [src] : [], ...it.args) };
-        else { const c = Dust.clean(src, pattern.dust); r = { ...c, out: c.bytes === src ? null : c.bytes }; }
+        if (it.step) r = { result: (Learn[it.step] || Changes[it.step])(...src ? [src] : [], ...it.args) };
+        else { const look = Changes.watch(pattern.dust), c = Dust.clean(src, pattern.dust, look); r = { ...c, trace: look.trace, out: c.bytes === src ? null : c.bytes }; }
       } catch (e) { r = { error: e.message }; }
       inlineBusy = false; finish(it, r); pump();
     }, 30);
@@ -562,7 +595,8 @@ function finish(it, r) {
   if (!items.includes(it)) return;
   Object.assign(it, { done: true, error: r.error, skipped: r.skipped, spots: r.spots || [], w: r.width, h: r.height });
   if (r.out) it.out = new Blob([r.out], { type: 'image/jpeg' });
-  row(it); status();
+  if (it.was) { if (it.was.same === sameness(it)) Object.assign(it, it.was); it.was = null; }   // cleaned again, with nothing new to save
+  remember(it, r.trace); row(it); status();
   /* Open on the first photo that is ready, and move on to one with repairs unless the person has started looking. */
   if (!it.error && (!current || (!browsing && !current.out && it.out))) show(it);
 }
@@ -658,6 +692,7 @@ function status() {
   $('all').disabled = busy || packing || !pickable().length;
   $('wait').textContent = busy ? 'The first photo appears here once it is checked' : done.every(i => i.error) ? 'None of these photos could be cleaned. The list says why.' : 'Choose a photo from the list';
   $('idle').firstChild.hidden = !busy;
+  if (!busy) review();
   saveLabel();
   tools();
 }
@@ -1106,10 +1141,11 @@ $('find').onclick = async () => {
   if (problem) { page('ask2'); return say(problem); }
   found(name, r);
 };
+const today = () => new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 /* What came out of it. */
 function found(name, r) {
   const n = r.dust.length, why = r.skipped.map(([reason, k]) => `${k} ${reason}`);
-  fresh = r.found ? Learn.pattern(name, r, new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })) : null;
+  fresh = r.found ? Learn.pattern(name, r, today()) : null;
   let kept = true;
   if (fresh) { own = own.filter(p => !same(p.name, name)); own.push(fresh); kept = keepOwn(); choose(fresh); }
   $('gotHead').textContent = fresh ? `Found ${n} specks` : 'No dust pattern found';
@@ -1150,6 +1186,117 @@ $('ownGone').onclick = () => {
   tell(`Removed ${p.name}.`, () => { say(''); if (own.some(q => same(q.name, p.name))) return; own.splice(i, 0, p); keepOwn(); choose(p); });
 };
 
+/* ---- has the dust changed? ----
+   Every photo leaves a trace of the dust in it (see changes.js). When all are done the traces are compared with the
+   pattern, in the background. If something has changed, a button above the list says so. */
+const ROOM = 400, FEW = 3;                                   // whole traces kept, at most about 50 KB each; and fewer specks gone than this are not worth a word
+let news = null, asked = '', remembered = [];                // news: what came out, for the photos and pattern that `asked` names
+function remember(it, trace) {
+  it.trace = trace || null;
+  if (!trace?.spots) return;
+  remembered = remembered.filter(o => o.trace?.spots && items.includes(o)); remembered.push(it);
+  if (remembered.length > ROOM) { const [o] = remembered.splice(Math.random() * remembered.length | 0, 1); o.trace = { shows: true, said: o.trace.said, scene: o.trace.scene }; }   // any one, so that the whole batch stays represented
+}
+function review() {
+  if (news?.done) return;                                    // an updated pattern waits for the photos to be cleaned again
+  const list = items.filter(i => i.trace && i.by === pattern), now = list.length < Changes.cfg.photos ? '' : [pattern.name, ...list.map(i => i.id)].join();
+  if (now === asked) return;
+  asked = now;
+  if (!now) return headline(null);                           // otherwise what was said before stands until the answer is there
+  const p = pattern;
+  queue.push({ id: nextId++, path: '', step: 'compare', args: [p.dust, list.map(i => i.trace)], give: [], end: r => {
+    if (asked !== now || r.error) return;                    // it is only an offer: if it fails, nothing is lost
+    const { fresh, gone, shows, misfits } = r.result;
+    const misfit = misfits >= Changes.cfg.photos && shows * 5 < misfits;
+    headline(misfit || fresh.length || gone.length >= FEW ? { p, ...r.result, misfit } : null);
+  } });
+  setTimeout(pump);                                          // after the photo that was last has made room
+}
+const many = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+function headline(n) {
+  news = n; $('news').hidden = !n;
+  if ($('change').open) { if (n) tellChange(); else $('change').close(); }
+  if (!n) return;
+  $('news').querySelector('span').textContent = n.done ? `Clean again with ${n.done.name}` : n.misfit ? `${n.p.name} does not show here`
+    : [n.fresh.length && many(n.fresh.length, 'new speck'), n.gone.length && `${n.gone.length}${n.fresh.length ? '' : n.gone.length === 1 ? ' speck' : ' specks'} gone`].filter(Boolean).join(', ');
+}
+/* A name that is free: New Zealand 2, New Zealand 3 and so on. */
+function free(name) { const stem = name.replace(/ \d{1,2}$/, '').slice(0, 37); for (let n = 2; ; n++) if (!patterns().some(p => same(p.name, `${stem} ${n}`))) return `${stem} ${n}`; }
+let asNew = false;
+function tellChange() {
+  const { p, fresh, gone, shows, misfits, misfit, done } = news, mine = own.includes(p);
+  for (const [id, on] of [['offer', !done && !misfit], ['redo', done], ['misfit', misfit]]) $(id).hidden = !on;
+  if (done) {
+    $('changeHead').textContent = mine && same(done.name, p.name) ? `${done.name} is up to date` : `${done.name} is saved`;
+    $('changeText').textContent = `It is now the chosen pattern${news.kept ? '' : ', but this page cannot store it, so save the diagnostic file before you close it'}. The photos in the list were cleaned with the one before. Your original files are not touched.`;
+    $('again').textContent = items.length === 1 ? 'Clean the Photo Again' : `Clean All ${items.length} Photos Again`;
+    return;
+  }
+  if (misfit) {
+    const rest = patterns().filter(q => q !== p);
+    $('changeHead').textContent = `${p.name} does not show in these photos`;
+    $('changeText').textContent = `${many(misfits, 'photo')} should show its dust, and ${misfits === 1 ? 'does' : 'do'} not. They may have been cleaned already. If not, they are probably from another camera or time, and need another pattern.`;
+    $('otherBox').hidden = $('tryOther').hidden = !rest.length; $('findNew').classList.toggle('main', !rest.length);
+    $('other').replaceChildren(...rest.map(q => new Option(q.name, q.name)));
+    return;
+  }
+  $('changeHead').textContent = 'The dust has changed';
+  $('changeText').textContent = `Going by the ${shows} photos that show dust, compared with the ${p.name} pattern.`;
+  const all = fresh.map(s => s.photos), least = Math.min(...all), most = Math.max(...all);
+  $('newBox').hidden = !fresh.length; $('goneBox').hidden = !gone.length;
+  $('newBox').querySelector('b').textContent = `Add ${many(fresh.length, 'new speck')}`;
+  $('newBox').querySelector('small').textContent = `${fresh.length === 1 ? 'It shows' : 'Each shows'} in ${least === most ? least : `${least} to ${most}`} photos, always in the same place.`;
+  $('goneBox').querySelector('b').textContent = `Remove ${gone.length} that ${gone.length === 1 ? 'is' : 'are'} gone`;
+  $('goneBox').querySelector('small').textContent = 'Several photos should have shown them, and none does.';
+  const dot = (x, y, a, cls, more = 0) => `<circle class="${cls}" cx="${x}" cy="${y}" r="${3 + Math.sqrt(a) * 1.7 + more}"/>`;
+  const drawMap = () => {
+    const out = new Set(gone.map(g => g.i));
+    $('then').innerHTML = p.dust.map(([x, y, a], i) => out.has(i) ? '' : dot(x, y, a, 'old')).join('') + ($('goneOn').checked ? gone : []).map(s => dot(s.x, s.y, s.area, 'gone', 9)).join('') + ($('newOn').checked ? fresh : []).map(s => dot(s.x, s.y, s.area, '', 2) + dot(s.x, s.y, s.area, 'back', 14) + dot(s.x, s.y, s.area, 'ring', 14)).join('');
+    $('then').setAttribute('aria-label', `Where the specks are in the frame: ${[fresh.length && `${fresh.length} new, with a yellow circle`, gone.length && `${gone.length} gone, as dashed circles`].filter(Boolean).join('; ')}`);
+    $('update').disabled = $('asNew').disabled = !$('newOn').checked && !$('goneOn').checked;
+  };
+  $('newOn').onchange = $('goneOn').onchange = drawMap;
+  /* A pattern that came with the app stays as it is: photos from before still need it. */
+  $('asBox').hidden = mine && !asNew; $('asNew').hidden = !mine || asNew;
+  $('update').textContent = mine && !asNew ? `Update ${p.name}` : 'Save New Pattern';
+  if (!mine) $('changeText').textContent += ` ${p.name} is built in and stays as it is, for photos from before.`;
+  drawMap();
+}
+$('news').onclick = () => {
+  if (!news) return;
+  asNew = false; $('newOn').checked = !!news.fresh?.length; $('goneOn').checked = !!news.gone?.length; $('asWhy').textContent = ''; if (!news.done) $('asName').value = free(news.p.name);
+  tellChange(); $('change').showModal(); $('change').scrollTop = 0; $('changeHead').focus({ preventScroll: true });
+};
+$('changeShut').onclick = () => $('change').close();
+$('change').onclick = e => { if (e.target === $('change')) { const r = $('change').getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $('change').close(); } };
+$('asNew').onclick = () => { asNew = true; tellChange(); $('asName').focus(); $('asName').select(); };
+$('asName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('update').click(); } };
+$('asName').oninput = () => { $('asWhy').textContent = ''; };
+$('update').onclick = () => {
+  const { p } = news, mine = own.includes(p), over = mine && !asNew, name = over ? p.name : $('asName').value.trim().replace(/\s+/g, ' ');
+  const why = !name ? 'The pattern needs a name.' : !over && patterns().some(q => same(q.name, name)) ? `There is a pattern called ${name} already. Choose another name.` : '';
+  if (why) { $('asWhy').textContent = why; return $('asName').focus(); }
+  const q = Learn.revise(p, name, { ...news, fresh: $('newOn').checked ? news.fresh : [], gone: $('goneOn').checked ? news.gone : [] }, today());
+  if (over) own[own.indexOf(p)] = q; else own.push(q);
+  const kept = keepOwn(); choose(q);
+  headline({ ...news, p: over ? q : p, done: q, kept }); $('change').scrollTop = 0; $('changeHead').focus({ preventScroll: true });
+};
+$('changeFile').onclick = () => saveReport(news.done);
+$('again').onclick = () => cleanAgain();
+$('tryOther').onclick = () => { choose(patterns().find(p => p.name === $('other').value)); cleanAgain(); };
+/* The same photos once more, with the pattern chosen now. One that comes out the same is still saved, if it was. */
+const sameness = it => JSON.stringify([it.error, it.skipped, it.spots, it.out?.size]);
+function cleanAgain() {
+  $('change').close(); headline(null); asked = ''; say(''); stopAll(); queue = []; parcel = null; browsing = false; blank();
+  for (const it of items) { it.was = it.done && !it.error ? { saved: it.saved, zipped: it.zipped, same: sameness(it) } : null; Object.assign(it, { done: false, working: false, error: undefined, skipped: undefined, spots: [], out: null, saved: false, zipped: false, trace: null, tries: 0 }); queue.push(it); row(it); }
+  $('title').focus({ preventScroll: true }); status(); pump();
+}
+/* The photos go to the screen where a new pattern is worked out. Hardly any was cleaned, but ask if that would be lost. */
+$('findNew').onclick = () => {
+  const go = () => { const l = items.map(({ file, entry, path, time, size }) => ({ file, entry, path, time, size })); empty(); teach(); heap = l; page('ask2'); };
+  $('change').close(); if (items.some(i => i.out && !i.saved)) confirmEmpty(go); else go();
+};
+
 /* ---- input ---- */
 const plain = l => [...l].map(file => ({ file, path: file.webkitRelativePath || file.name }));
 for (const id of ['files', 'dir', 'zip']) $(id).onchange = e => { (teaching ? gather : addPhotos)(plain(e.target.files)); e.target.value = ''; };
@@ -1164,12 +1311,11 @@ for (const [id, by] of [['adds', 'more'], ['opts', 'set']]) $(id).addEventListen
   const w = Math.min(parseFloat(getComputedStyle($(id)).getPropertyValue('--w')), innerWidth - left - right - 24);
   Object.assign($(id).style, { left: Math.max(left + 12, Math.min(r.left, innerWidth - right - w - 12)) + 'px', top: top + 'px', maxHeight: innerHeight - top - bottom - 12 + 'px' });
 });
-$('clear').onclick = () => { shut('opts'); $('sure').returnValue = 'no'; $('sure').showModal(); };
-$('sure').onclose = () => {
-  if ($('sure').returnValue !== 'yes') return;
-  items.length = 0; queue = []; parcel = null; ignored = 0; browsing = false; known.clear(); $('list').textContent = ''; stopAll(); blank();
-  say(''); stage(); status();
-};
+let then = null;                                            // what to do once the list is empty
+const confirmEmpty = next => { then = next; $('sure').returnValue = 'no'; $('sure').showModal(); };
+$('clear').onclick = () => { shut('opts'); confirmEmpty(null); };
+function empty() { items.length = 0; queue = []; parcel = null; ignored = 0; browsing = false; known.clear(); $('list').textContent = ''; stopAll(); blank(); asked = ''; headline(null); }
+$('sure').onclose = () => { if ($('sure').returnValue !== 'yes') return; if (then) return then(); empty(); say(''); stage(); status(); };
 /* Leave one photo out, for instance because a repair in it is not wanted. Its file is not touched. */
 $('drop1').onclick = () => {
   shut('opts');

@@ -57,6 +57,23 @@ How complete it is, tested with the New Zealand pattern simulated on real scenes
 | 80 | 90 | 109 | 56 | 36 |
 | 160 | 94 | 121 | 74 | 38 |
 
+### When the dust has changed
+
+Each batch is compared with the pattern it was cleaned with. If dark spots keep turning up in one place that is not in the pattern, or specks of it no longer show where they should, a button above the list says so: **9 new specks, 14 gone**. It opens a map of them, and nothing changes until you choose:
+
+- **Add** the new ones, **remove** those gone, or both.
+- **Update** a pattern you made, or save the result as a **new pattern**. A built-in pattern such as New Zealand always stays as it is, since photos from before still need it.
+- Then **Clean All Photos Again** to repair the new specks in this batch too, and **Save Diagnostic File** to have the pattern added to the app for good.
+
+If the pattern does not show at all in photos that should show it, it says that instead, and offers another pattern or to work out a new one. Photos from another camera do that, or from after the sensor was cleaned, but so do photos that have been through this app before.
+
+It speaks up only when there is hardly any doubt, and needs several photos with plain areas for that:
+
+- **New:** at least 3 photos that show different scenery have a dark spot in the same place, each as dark as one and the same speck would be at its f-number. What could match by chance is measured in the batch itself. Photos of the same view, from a tripod or a burst, count as one, as anything that stands still would look like dust.
+- **Gone:** at least 4 photos should have shown the speck clearly, and none does. A speck too faint to be sure about, close to others, or right at the edge of the frame is never called gone. Fewer than three gone, with nothing new, is not mentioned.
+
+Photos stored upright by another program count only towards specks that are gone. All of this stays on the device, like the photos.
+
 ## Hosting the page
 
 The page is plain files with no server side, so any static host works. With GitHub Pages: **Settings > Pages > Deploy from a branch**, pick the branch and `/ (root)`. Pages needs a public repository or a paid GitHub plan. Whoever has the address can open the tool, but photos stay on the device that opens it.
@@ -88,7 +105,7 @@ Everything the camera or an editor wrote in the file: date and time, camera, len
 
 ## Files
 
-`jpeg.js` reads and writes JPEGs, `dust.js` finds and repairs dust, `learn.js` works out a new pattern, `patterns.js` holds the patterns, `zip.js` reads and writes zips, `worker.js` runs them beside the page, and `index.html` is the page.
+`jpeg.js` reads and writes JPEGs, `dust.js` finds and repairs dust, `learn.js` works out a new pattern, `changes.js` finds out whether the dust has changed, `patterns.js` holds the patterns, `zip.js` reads and writes zips, `worker.js` runs them beside the page, and `index.html` is the page.
 
 An entry in `patterns.js` is a name and a list of `[x, y, area]`, in pixels on a 1620 x 1080 landscape frame. Area is the size of the speck itself; most are 0.5 to 5. `cfg.minContrast` in `dust.js` sets how faint a spot may be and still be repaired.
 
